@@ -1,11 +1,13 @@
 from __future__ import annotations
 
 import base64
+import binascii
 import json
 from dataclasses import dataclass
 
 from jwcrypto import jwe as jwe_module
 from jwcrypto import jwk
+from jwcrypto.jwk import InvalidJWKValue
 
 from .config import read_config
 from .models import DeliveryContext
@@ -32,6 +34,13 @@ class JweDecryptor:
         token.deserialize(encrypted_content, key=self._get_private_key())
         payload = json.loads(token.payload.decode("utf-8"))
         return DecryptedPayload(header.get("kid"), DeliveryContext.from_payload(payload))
+
+    def is_ready(self) -> bool:
+        try:
+            key = self._get_private_key()
+            return key.get("kty") == "RSA" and key.has_private
+        except (InvalidJWKValue, ValueError, TypeError, binascii.Error):
+            return False
 
     def _get_private_key(self) -> jwk.JWK:
         pem = read_config(self._env).decryption_key_pem

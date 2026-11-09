@@ -50,7 +50,8 @@ function Get-EppPackageRelease {
 function Get-EppLanguage {
     param(
         [string] $AssetDirectory, [string] $Language = 'javascript', [string] $SourceRepository,
-        [string] $PackageReleaseTag, [switch] $NonInteractive
+        [string] $PackageReleaseTag, [switch] $NonInteractive,
+        [switch] $UseLocalSource, [string] $LocalSourceDirectory, [string] $PackageOutputDirectory
     )
 
     $catalog = Read-EppJson (Join-Path $AssetDirectory 'packages/catalog.json')
@@ -80,6 +81,30 @@ function Get-EppLanguage {
     }
     $entry = $entries | Where-Object { $_['id'] -ceq $languageId } | Select-Object -First 1
     if (-not $entry) { throw "The package catalog does not contain the selected language '$Language'." }
+    if ($UseLocalSource) {
+        if ($PackageReleaseTag) { throw '-PackageReleaseTag cannot be combined with -UseLocalSource.' }
+        if (-not (Test-Path -LiteralPath $LocalSourceDirectory -PathType Container) -or
+            -not (Test-Path -LiteralPath $PackageOutputDirectory -PathType Container)) {
+            throw 'The local source directory or temporary package output directory is missing.'
+        }
+        $builder = Join-Path $LocalSourceDirectory "package-$languageId.ps1"
+        if (-not (Test-Path -LiteralPath $builder -PathType Leaf)) {
+            throw "Local source is missing the selected package builder: package-$languageId.ps1"
+        }
+        $localPackagePath = Join-Path $PackageOutputDirectory "epp-local-$languageId.zip"
+        & $builder -OutputPath $localPackagePath | Out-Null
+        if (-not (Test-Path -LiteralPath $localPackagePath -PathType Leaf) -or
+            (Get-Item -LiteralPath $localPackagePath).Length -eq 0) {
+            throw "The local $languageId package builder did not produce a deployment ZIP."
+        }
+        Assert-EppArchive -Path $localPackagePath -Language $languageId -Kind ready
+        return [pscustomobject]@{
+            Id = $entry['id']; DisplayName = $entry['displayName']
+            Url = "local://working-tree/epp-local-$languageId.zip"
+            ChecksumsUrl = $null; ReleaseTag = 'local'
+            BuildStrategy = 'ready'; IsLocal = $true; LocalPackagePath = $localPackagePath
+        }
+    }
     $release = Get-EppPackageRelease -SourceRepository $SourceRepository -Tag $PackageReleaseTag -TagPrefix $tagPrefix -Language $languageId
     $releaseTag = [string]$release.tag_name
     $releaseBaseUrl = "https://github.com/$SourceRepository/releases/download/$releaseTag"
@@ -96,7 +121,7 @@ function Get-EppLanguage {
     return [pscustomobject]@{
         Id = $entry['id']; DisplayName = $entry['displayName']; Url = $url
         ChecksumsUrl = "$releaseBaseUrl/SHA256SUMS.txt"; ReleaseTag = $releaseTag
-        BuildStrategy = $entry['buildStrategy']
+        BuildStrategy = $entry['buildStrategy']; IsLocal = $false; LocalPackagePath = $null
     }
 }
 
@@ -172,6 +197,23 @@ function Assert-EppArchive {
 function Get-EppPackage {
     param($Selection, [string] $Directory)
 
+    $isLocal = $false
+    if ($Selection -is [Collections.IDictionary]) {
+        $isLocal = [bool]$Selection['IsLocal']
+    }
+    elseif ($Selection.PSObject.Properties['IsLocal']) {
+        $isLocal = [bool]$Selection.IsLocal
+    }
+    if ($isLocal) {
+        Assert-EppArchive -Path $Selection.LocalPackagePath -Language $Selection.Id -Kind ready
+        $hash = (Get-FileHash -LiteralPath $Selection.LocalPackagePath -Algorithm SHA256).Hash.ToLowerInvariant()
+        return [pscustomobject]@{
+            Path = $Selection.LocalPackagePath
+            SourceSha256 = $hash
+            Sha256 = $hash
+            RequiresRemoteBuild = $false
+        }
+    }
     Write-Host "Downloading $($Selection.DisplayName) and verifying its published checksum automatically..." -ForegroundColor Cyan
     $checksumPath = Join-Path $Directory "$($Selection.Id)-SHA256SUMS.txt"
     Invoke-WebRequest -Uri $Selection.ChecksumsUrl -OutFile $checksumPath -TimeoutSec 60

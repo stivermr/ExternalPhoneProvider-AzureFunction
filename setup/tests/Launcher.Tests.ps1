@@ -2,6 +2,7 @@
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $setupDirectory = Split-Path -Parent $PSScriptRoot
+$repositoryDirectory = Split-Path -Parent $setupDirectory
 $launcher = Join-Path $setupDirectory 'Setup-Epp.ps1'
 $state = @{
     Revision = 'a' * 40
@@ -63,6 +64,7 @@ function Invoke-WebRequest {
 function Import-Module {
     param($Name, [switch] $PassThru, [switch] $Force)
     $state.Imports++
+    if (-not $state.AssetDirectory) { $state.AssetDirectory = Split-Path -Parent (Split-Path -Parent $Name) }
     Assert ($Name -ceq (Join-Path $state.AssetDirectory 'support/Epp.Setup.psm1')) 'Import only the downloaded setup helper.'
     foreach ($asset in $requiredAssets) {
         Assert (Test-Path -LiteralPath (Join-Path $state.AssetDirectory $asset)) "Missing launcher asset: $asset"
@@ -78,11 +80,19 @@ function Invoke-EppSetup {
     [CmdletBinding()]
     param(
         $TenantId, $SubscriptionId, $ApplicationId, $Provider, $OutputDirectory,
-        $SourceRepository, $AssetDirectory, $SourceBaseUri, [switch] $PassThru
+        $SourceRepository, $AssetDirectory, $SourceBaseUri, [switch] $PassThru,
+        [switch] $UseLocalSource, [string] $LocalSourceDirectory
     )
     $state.SetupArguments = @{} + $PSBoundParameters
-    Assert ($SourceRepository -ceq $state.Repository -and $AssetDirectory -ceq $state.AssetDirectory) 'Preserve the selected source repository and downloaded assets.'
-    Assert ($SourceBaseUri -ceq "https://raw.githubusercontent.com/$($state.Repository)/$($state.Revision)/setup") 'Forward the resolved commit to the helper.'
+    Assert ($SourceRepository -ceq $state.Repository -and $AssetDirectory -ceq $state.AssetDirectory) `
+        "Preserve the selected source repository and downloaded assets (repo='$SourceRepository', expected='$($state.Repository)', assets='$AssetDirectory', expectedAssets='$($state.AssetDirectory)')."
+    if ($UseLocalSource) {
+        Assert ($SourceBaseUri -ceq 'local working tree (uncommitted source)' -and
+            $LocalSourceDirectory -ceq $repositoryDirectory) 'Forward the local source location to the helper.'
+    }
+    else {
+        Assert ($SourceBaseUri -ceq "https://raw.githubusercontent.com/$($state.Repository)/$($state.Revision)/setup") 'Forward the resolved commit to the helper.'
+    }
     if ($state.SetupError) { throw $state.SetupError }
     if ($PassThru) { return [pscustomobject]@{ Marker = 'completed' } }
 }
@@ -115,6 +125,14 @@ try {
         Assert ($state.Lookups -eq 0 -and $state.Requests.Count -eq $requiredAssets.Count) 'Skip commit lookup for a pinned revision without skipping provider profiles.'
         Assert-Cleanup
     }
+
+    $state.Repository = 'Azure-Samples/ExternalPhoneProvider-AzureFunction-Sample'
+    Reset-TestState
+    $result = & $launcher @parameters -UseLocalSource -PassThru
+    Assert ($result.Marker -ceq 'completed' -and $state.SetupArguments.UseLocalSource) 'Enable local setup source and return PassThru.'
+    Assert ($state.SetupArguments.LocalSourceDirectory -ceq $repositoryDirectory) 'Use the repository containing the launcher.'
+    Assert ($state.Lookups -eq 0 -and $state.Requests.Count -eq 0) 'Local source mode must not contact GitHub for setup assets.'
+    Assert-Cleanup
 
     foreach ($files in @(@('../escape.json'), @('Telesign.json'), @('telesign.json', 'telesign.json'))) {
         Reset-TestState

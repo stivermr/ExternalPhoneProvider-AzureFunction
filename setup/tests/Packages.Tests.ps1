@@ -103,6 +103,34 @@ try {
             $selection.BuildStrategy = if ($language -eq 'dotnet') { 'dotnet-publish' } else { 'remote-build' }
             Assert-Throws { Get-EppPackage -Selection $selection -Directory $Directory } 'deployment ZIPs'
         }
+        $localSource = Join-Path $Directory 'local-source'
+        New-Item -ItemType Directory -Path $localSource | Out-Null
+        @'
+param([string] $OutputPath)
+$archive = [IO.Compression.ZipFile]::Open($OutputPath, [IO.Compression.ZipArchiveMode]::Create)
+try {
+    foreach ($name in @('host.json', 'package.json', 'src/functions/SendOtp.js', 'node_modules/@azure/functions/package.json')) {
+        $writer = [IO.StreamWriter]::new($archive.CreateEntry($name).Open())
+        try { $writer.Write('{}') } finally { $writer.Dispose() }
+    }
+}
+finally { $archive.Dispose() }
+'@ | Set-Content -LiteralPath (Join-Path $localSource 'package-javascript.ps1') -Encoding utf8NoBOM
+        $localSelection = Get-EppLanguage -AssetDirectory (Join-Path $PSScriptRoot '../') `
+            -Language javascript -UseLocalSource -LocalSourceDirectory $localSource -PackageOutputDirectory $Directory
+        Assert ($localSelection.IsLocal -and $localSelection.ReleaseTag -ceq 'local' -and
+            $localSelection.Url -ceq 'local://working-tree/epp-local-javascript.zip') 'Select the built local package without a GitHub release.'
+        $script:Downloads.Clear()
+        $localPackage = Get-EppPackage -Selection $localSelection -Directory $Directory
+        Assert (-not $localPackage.RequiresRemoteBuild -and $localPackage.Sha256 -ceq $localPackage.SourceSha256 -and
+            $localPackage.Path -ceq $localSelection.LocalPackagePath -and $script:Downloads.Count -eq 0) `
+            'Validate and use the local package directly without downloading a release.'
+        Assert-Throws {
+            Get-EppLanguage -AssetDirectory (Join-Path $PSScriptRoot '../') -Language javascript `
+                -PackageReleaseTag epp-packages-42-1-javascript -UseLocalSource -LocalSourceDirectory $localSource `
+                -PackageOutputDirectory $Directory
+        } 'cannot be combined with -UseLocalSource'
+
         $caBundle = '.python_packages/lib/site-packages/certifi/cacert.pem'
         $path = New-TestArchive ($required.python + $caBundle) '-----BEGIN CERTIFICATE-----'
         Assert-EppArchive -Path $path -Language python -Kind ready

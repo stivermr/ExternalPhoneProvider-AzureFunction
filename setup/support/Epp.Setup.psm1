@@ -2732,6 +2732,7 @@ function Invoke-EppSetup {
         [string] $EncryptionKeyId, [string] $KeyVaultCertificateId, [string] $KeyVaultSubscriptionId,
         [string] $OutputDirectory = (Join-Path (Get-Location).Path 'epp-output'),
         [string] $AssetDirectory, [string] $SourceBaseUri,
+        [switch] $UseLocalSource, [string] $LocalSourceDirectory,
         [ValidatePattern('^[A-Za-z0-9][A-Za-z0-9-]*/[A-Za-z0-9][A-Za-z0-9_.-]*$')]
         [string] $SourceRepository = 'Azure-Samples/ExternalPhoneProvider-AzureFunction-Sample',
         [switch] $NonInteractive, [switch] $InstallPrerequisites,
@@ -2745,11 +2746,20 @@ function Invoke-EppSetup {
     if (-not (Test-Path -LiteralPath $AssetDirectory -PathType Container)) {
         throw 'Setup assets are missing. Run Setup-Epp.ps1 instead of invoking the temporary helper directly.'
     }
-    $sourcePattern = '^https://raw\.githubusercontent\.com/' + [regex]::Escape($SourceRepository) + '/(?<revision>[0-9a-fA-F]{40})/setup$'
-    if ($SourceBaseUri -cnotmatch $sourcePattern) {
-        throw 'Setup assets must come from one commit-pinned source repository.'
+    if ($UseLocalSource) {
+        if (-not (Test-Path -LiteralPath $LocalSourceDirectory -PathType Container) -or
+            $SourceBaseUri -cne 'local working tree (uncommitted source)') {
+            throw 'Local setup requires the selected local source directory.'
+        }
+        $sourceRevision = 'local'
     }
-    $sourceRevision = $Matches.revision.ToLowerInvariant()
+    else {
+        $sourcePattern = '^https://raw\.githubusercontent\.com/' + [regex]::Escape($SourceRepository) + '/(?<revision>[0-9a-fA-F]{40})/setup$'
+        if ($SourceBaseUri -cnotmatch $sourcePattern) {
+            throw 'Setup assets must come from one commit-pinned source repository.'
+        }
+        $sourceRevision = $Matches.revision.ToLowerInvariant()
+    }
     $OutputDirectory = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($OutputDirectory)
     $assetPrefix = $AssetDirectory.TrimEnd([IO.Path]::DirectorySeparatorChar, [IO.Path]::AltDirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
     if ($OutputDirectory.Equals($AssetDirectory, [StringComparison]::OrdinalIgnoreCase) -or
@@ -2811,11 +2821,17 @@ function Invoke-EppSetup {
         $inputs.ProviderTenantId = $providerConfiguration.TenantId
         $inputs.AccessTokenScopeTenant = $providerConfiguration.AccessTokenScopeTenant
         $selection = Get-EppLanguage -AssetDirectory $assetDirectory -Language $Language -SourceRepository $SourceRepository `
-            -PackageReleaseTag $PackageReleaseTag -NonInteractive:$NonInteractive
+            -PackageReleaseTag $PackageReleaseTag -NonInteractive:$NonInteractive -UseLocalSource:$UseLocalSource `
+            -LocalSourceDirectory $LocalSourceDirectory -PackageOutputDirectory $workingDirectory
         $inputs.Language = $selection.Id
         $inputs.Platform = $selection.DisplayName
         Write-Host "Programming language: $($selection.DisplayName)"
-        $inputs.PackageFile = ([Uri]$selection.Url).Segments[-1]
+        $inputs.PackageFile = if ($selection.IsLocal) {
+            [IO.Path]::GetFileName($selection.LocalPackagePath)
+        }
+        else {
+            ([Uri]$selection.Url).Segments[-1]
+        }
         $inputs.BuildStrategy = $selection.BuildStrategy
         $plan = Get-EppServicePlan -ServicePlan $ServicePlan -NonInteractive:$NonInteractive
         $inputs.ServicePlan = $plan.id

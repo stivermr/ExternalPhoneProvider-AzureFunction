@@ -47,6 +47,20 @@ public sealed class JweDecryptor
         return new DecryptedPayload<T>(keyId, payload);
     }
 
+    public bool IsReady()
+    {
+        try
+        {
+            _ = GetPrivateKey();
+            return true;
+        }
+        catch (Exception exception) when (exception is InvalidOperationException
+            or CryptographicException or FormatException or ArgumentException)
+        {
+            return false;
+        }
+    }
+
     private RSA GetPrivateKey()
     {
         var pem = AppConfig.Read(_env).DecryptionKeyPem;

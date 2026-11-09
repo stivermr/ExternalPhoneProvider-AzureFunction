@@ -241,3 +241,11 @@ def send_otp(req: func.HttpRequest, context: func.Context = None) -> func.HttpRe
 
 
 atexit.register(_credentials.close)
+
+
+@app.route(route="health/ready", methods=["GET", "HEAD"], auth_level=func.AuthLevel.ANONYMOUS)
+def health_ready(req: func.HttpRequest) -> func.HttpResponse:
+    return func.HttpResponse(
+        status_code=200 if _decryptor.is_ready() else 503,
+        headers={"Cache-Control": "no-store"},
+    )

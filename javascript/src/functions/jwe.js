@@ -30,6 +30,16 @@ function loadPrivateKey(pem) {
     return cachedKey;
 }
 
+function isDecryptionKeyUsable(pem) {
+    try {
+        const key = loadPrivateKey(pem);
+        return key.type === 'private' && key.asymmetricKeyType === 'rsa';
+    } catch (error) {
+        if (error instanceof Error) return false;
+        throw error;
+    }
+}
+
 function readProtectedHeader(compactJwe) {
     const protectedBytes = Buffer.from(compactJwe.split('.')[0], 'base64url');
     return JSON.parse(protectedBytes.toString('utf8'));
@@ -49,4 +59,9 @@ async function decryptDeliveryContext(compactJwe, decryptionKeyPem) {
     });
 }
 
-module.exports = { MAX_JWE_LENGTH, assertWellFormedJwe, decryptDeliveryContext };
+module.exports = {
+    MAX_JWE_LENGTH,
+    assertWellFormedJwe,
+    decryptDeliveryContext,
+    isDecryptionKeyUsable,
+};

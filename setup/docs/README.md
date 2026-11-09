@@ -154,6 +154,77 @@ The resource-name suffix comes from the subscription, application client ID, and
 Keep those values for reruns. Changing the provider or location while retaining them can
 reconfigure the existing deployment rather than create another endpoint.
 
+### JavaScript example
+
+Use this PowerShell configuration to select JavaScript. Replace the sample IDs and deployment
+values with values for your tenant. The final deployment approval remains interactive:
+
+```powershell
+$setupParameters = @{
+    TenantId       = '<customer-tenant-id>'
+    SubscriptionId = '<subscription-id>'
+    ApplicationId  = '<existing-client-id>'
+    Location       = 'westus2'
+    Language       = 'javascript'
+    ServicePlan    = 'EP1'
+    Provider       = 'telesign'
+    ResourcePrefix = 'contoso'
+}
+
+.\Setup-Epp.ps1 @setupParameters
+```
+
+JavaScript is the default runtime, so `Language` can be omitted. From a repository checkout,
+add `-UseLocalSource` to the invocation to build the package from the local JavaScript source.
+
+### Python example
+
+Use this PowerShell configuration to select Python. Replace the sample IDs and deployment
+values with values for your tenant. The final deployment approval remains interactive:
+
+```powershell
+$setupParameters = @{
+    TenantId       = '<customer-tenant-id>'
+    SubscriptionId = '<subscription-id>'
+    ApplicationId  = '<existing-client-id>'
+    Location       = 'westus2'
+    Language       = 'python'
+    ServicePlan    = 'EP1'
+    Provider       = 'telesign'
+    ResourcePrefix = 'contoso'
+}
+
+.\Setup-Epp.ps1 @setupParameters
+```
+
+From a repository checkout, add `-UseLocalSource` to build the package from local Python source.
+The Python package builder requires Linux, Python 3.11, and pip; use the released package
+workflow if those tools are unavailable.
+
+### C# / .NET example
+
+Use this PowerShell configuration to select the .NET runtime. Replace the sample IDs and
+deployment values with values for your tenant. The final deployment approval remains interactive:
+
+```powershell
+$setupParameters = @{
+    TenantId       = '<customer-tenant-id>'
+    SubscriptionId = '<subscription-id>'
+    ApplicationId  = '<existing-client-id>'
+    Location       = 'westus2'
+    Language       = 'csharp'
+    ServicePlan    = 'EP1'
+    Provider       = 'telesign'
+    ResourcePrefix = 'contoso'
+}
+
+.\Setup-Epp.ps1 @setupParameters
+```
+
+`csharp` is the documented language name; `dotnet` is also accepted. From a repository checkout,
+add `-UseLocalSource` to the invocation to build the package from the local .NET source instead
+of using the latest stable release.
+
 ### After approving the plan
 
 Use these milestones to follow the deployment:
@@ -353,6 +424,15 @@ For a repeatable deployment, pin a reviewed full commit SHA with `-SourceRef` an
 matching language tag with `-PackageReleaseTag`. Use the values recorded in the deployment summary.
 To deploy custom source, publish a reviewed public fork and matching stable package release,
 then select that repository, source commit, and release.
+
+When running from a repository checkout, use `.\setup\Setup-Epp.ps1 -UseLocalSource` to load
+the setup assets and build the selected Function package from that working tree. This includes
+uncommitted changes such as a new readiness route. The generated ZIP is checked with the same
+deployment archive validation as a CI release. Do not combine `-UseLocalSource` with
+`-SourceRepository`, `-SourceRef`, or `-PackageReleaseTag`. The Python package builder requires
+Linux, JavaScript requires npm, and C# requires the .NET SDK; Python additionally requires
+Python 3.11 and pip. Install the selected runtime's build tools, or use the released-package
+workflow.
 
 ## Read the deployment summary
 

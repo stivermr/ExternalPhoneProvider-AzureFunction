@@ -82,7 +82,8 @@ registration changes, and Function references across all regions.
 
 ## 4. Add a readiness endpoint
 
-Create a dedicated route such as `/api/health/ready` for Front Door health probes.
+Each runtime implements `/api/health/ready` for Front Door health probes. Setup can deploy the
+current checkout, including this route, with `.\setup\Setup-Epp.ps1 -UseLocalSource`.
 
 | Requirement | Behavior |
 | --- | --- |
