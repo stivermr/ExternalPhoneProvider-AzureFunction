@@ -2826,7 +2826,13 @@ function Invoke-EppSetup {
         $inputs.Language = $selection.Id
         $inputs.Platform = $selection.DisplayName
         Write-Host "Programming language: $($selection.DisplayName)"
-        $inputs.PackageFile = if ($selection.IsLocal) {
+        $isLocalSelection = if ($selection -is [Collections.IDictionary]) {
+            $selection.Contains('IsLocal') -and [bool]$selection['IsLocal']
+        }
+        else {
+            $selection.PSObject.Properties['IsLocal'] -and [bool]$selection.IsLocal
+        }
+        $inputs.PackageFile = if ($isLocalSelection) {
             [IO.Path]::GetFileName($selection.LocalPackagePath)
         }
         else {
