@@ -23,5 +23,6 @@ builder.Services.AddSingleton<PhoneProviderBase, SopranoProvider>();
 
 builder.Services.AddSingleton<CredentialTokenService>();
 builder.Services.AddSingleton<SendOtp>();
+builder.Services.AddSingleton<HealthReady>();
 
 builder.Build().Run();

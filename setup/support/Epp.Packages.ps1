@@ -50,10 +50,12 @@ function Get-EppPackageRelease {
 function Get-EppLanguage {
     param(
         [string] $AssetDirectory, [string] $Language = 'javascript', [string] $SourceRepository,
-        [string] $PackageReleaseTag, [switch] $NonInteractive,
-        [switch] $UseLocalSource, [string] $LocalSourceDirectory, [string] $PackageOutputDirectory
+        [string] $PackageReleaseTag,
+        [ValidateNotNullOrEmpty()][string] $PackagePath,
+        [switch] $NonInteractive
     )
 
+    if ($PackagePath -and $PackageReleaseTag) { throw 'Use either -PackagePath or -PackageReleaseTag, not both.' }
     $catalog = Read-EppJson (Join-Path $AssetDirectory 'packages/catalog.json')
     if ($catalog['schemaVersion'] -ne 3 -or -not $catalog['packages'] -or
         [string]$catalog['releaseTagPrefix'] -cnotmatch '^[A-Za-z0-9][A-Za-z0-9.-]*-$') {
@@ -67,7 +69,7 @@ function Get-EppLanguage {
         if ($entry -isnot [Collections.IDictionary] -or -not $strategies.ContainsKey([string]$entry['id']) -or
             $seen.ContainsKey($entry['id']) -or $entry['buildStrategy'] -cne $strategies[$entry['id']] -or
             -not $entry['displayName'] -or $entry['displayName'] -match '[\x00-\x1f]' -or
-            $entry['assetName'] -cne 'released-package.zip') {
+            (-not $PackagePath -and $entry['assetName'] -cne 'released-package.zip')) {
             throw 'Language catalog contains an invalid, unsupported, or duplicate entry.'
         }
         $seen[$entry['id']] = $true
@@ -81,28 +83,21 @@ function Get-EppLanguage {
     }
     $entry = $entries | Where-Object { $_['id'] -ceq $languageId } | Select-Object -First 1
     if (-not $entry) { throw "The package catalog does not contain the selected language '$Language'." }
-    if ($UseLocalSource) {
-        if ($PackageReleaseTag) { throw '-PackageReleaseTag cannot be combined with -UseLocalSource.' }
-        if (-not (Test-Path -LiteralPath $LocalSourceDirectory -PathType Container) -or
-            -not (Test-Path -LiteralPath $PackageOutputDirectory -PathType Container)) {
-            throw 'The local source directory or temporary package output directory is missing.'
+    if ($PackagePath) {
+        if ($PackagePath -match '^[A-Za-z][A-Za-z0-9+.-]*://') {
+            Assert-EppHttpsUrl $PackagePath
+            $packageUri = [Uri]$PackagePath
         }
-        $builder = Join-Path $LocalSourceDirectory "package-$languageId.ps1"
-        if (-not (Test-Path -LiteralPath $builder -PathType Leaf)) {
-            throw "Local source is missing the selected package builder: package-$languageId.ps1"
+        else {
+            $file = Get-Item -LiteralPath $PackagePath -ErrorAction Stop
+            if ($file.PSProvider.Name -ne 'FileSystem' -or $file.PSIsContainer -or $file.Extension -ine '.zip') {
+                throw '-PackagePath must identify a local ZIP file or public HTTPS URL.'
+            }
+            $packageUri = [Uri]::new($file.FullName)
         }
-        $localPackagePath = Join-Path $PackageOutputDirectory "epp-local-$languageId.zip"
-        & $builder -OutputPath $localPackagePath | Out-Null
-        if (-not (Test-Path -LiteralPath $localPackagePath -PathType Leaf) -or
-            (Get-Item -LiteralPath $localPackagePath).Length -eq 0) {
-            throw "The local $languageId package builder did not produce a deployment ZIP."
-        }
-        Assert-EppArchive -Path $localPackagePath -Language $languageId -Kind ready
         return [pscustomobject]@{
-            Id = $entry['id']; DisplayName = $entry['displayName']
-            Url = "local://working-tree/epp-local-$languageId.zip"
-            ChecksumsUrl = $null; ReleaseTag = 'local'
-            BuildStrategy = 'ready'; IsLocal = $true; LocalPackagePath = $localPackagePath
+            Id = $entry['id']; DisplayName = $entry['displayName']; BuildStrategy = $entry['buildStrategy']
+            Url = $packageUri.AbsoluteUri; ChecksumsUrl = $null; ReleaseTag = $null
         }
     }
     $release = Get-EppPackageRelease -SourceRepository $SourceRepository -Tag $PackageReleaseTag -TagPrefix $tagPrefix -Language $languageId
@@ -121,7 +116,7 @@ function Get-EppLanguage {
     return [pscustomobject]@{
         Id = $entry['id']; DisplayName = $entry['displayName']; Url = $url
         ChecksumsUrl = "$releaseBaseUrl/SHA256SUMS.txt"; ReleaseTag = $releaseTag
-        BuildStrategy = $entry['buildStrategy']; IsLocal = $false; LocalPackagePath = $null
+        BuildStrategy = $entry['buildStrategy']
     }
 }
 
@@ -197,32 +192,25 @@ function Assert-EppArchive {
 function Get-EppPackage {
     param($Selection, [string] $Directory)
 
-    $isLocal = $false
-    if ($Selection -is [Collections.IDictionary]) {
-        $isLocal = [bool]$Selection['IsLocal']
+    Write-Host "Preparing $($Selection.DisplayName) deployment ZIP..." -ForegroundColor Cyan
+    $uri = [Uri]$Selection.Url
+    if ($Selection.ChecksumsUrl) {
+        $checksumPath = Join-Path $Directory "$($Selection.Id)-SHA256SUMS.txt"
+        Invoke-WebRequest -Uri $Selection.ChecksumsUrl -OutFile $checksumPath -TimeoutSec 60
+        if ((Get-Item -LiteralPath $checksumPath).Length -gt 1MB) { throw 'The release checksum file is unexpectedly large.' }
+        $fileName = $uri.Segments[-1]
+        $expected = Get-EppPublishedChecksum -Text (Get-Content -LiteralPath $checksumPath -Raw -Encoding utf8) -FileName $fileName
     }
-    elseif ($Selection.PSObject.Properties['IsLocal']) {
-        $isLocal = [bool]$Selection.IsLocal
+    else {
+        $fileName = 'direct-package.zip'
+        $expected = $null
+        Write-Warning 'Direct ZIP: checksum comparison is skipped. Archive contents will be validated and the hash recorded, but integrity against a trusted build is not verified.'
     }
-    if ($isLocal) {
-        Assert-EppArchive -Path $Selection.LocalPackagePath -Language $Selection.Id -Kind ready
-        $hash = (Get-FileHash -LiteralPath $Selection.LocalPackagePath -Algorithm SHA256).Hash.ToLowerInvariant()
-        return [pscustomobject]@{
-            Path = $Selection.LocalPackagePath
-            SourceSha256 = $hash
-            Sha256 = $hash
-            RequiresRemoteBuild = $false
-        }
-    }
-    Write-Host "Downloading $($Selection.DisplayName) and verifying its published checksum automatically..." -ForegroundColor Cyan
-    $checksumPath = Join-Path $Directory "$($Selection.Id)-SHA256SUMS.txt"
-    Invoke-WebRequest -Uri $Selection.ChecksumsUrl -OutFile $checksumPath -TimeoutSec 60
-    if ((Get-Item -LiteralPath $checksumPath).Length -gt 1MB) { throw 'The release checksum file is unexpectedly large.' }
-    $fileName = ([Uri]$Selection.Url).Segments[-1]
-    $expected = Get-EppPublishedChecksum -Text (Get-Content -LiteralPath $checksumPath -Raw -Encoding utf8) -FileName $fileName
     $sourcePath = Join-Path $Directory $fileName
-    Invoke-WebRequest -Uri $Selection.Url -OutFile $sourcePath -TimeoutSec 300
-    if ((Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash -ine $expected) {
+    if ($uri.IsFile) { Copy-Item -LiteralPath $uri.LocalPath -Destination $sourcePath -ErrorAction Stop }
+    else { Invoke-WebRequest -Uri $Selection.Url -OutFile $sourcePath -TimeoutSec 300 }
+    $hash = (Get-FileHash -LiteralPath $sourcePath -Algorithm SHA256).Hash.ToLowerInvariant()
+    if ($expected -and $hash -ine $expected) {
         throw 'The downloaded Function ZIP does not match its published SHA-256. No Azure resources were changed.'
     }
     if ($Selection.BuildStrategy -ne 'ready') { throw 'Select a release containing the selected language deployment ZIPs.' }
@@ -231,7 +219,7 @@ function Get-EppPackage {
     return [pscustomobject]@{
         Path = $path
         SourceSha256 = $expected
-        Sha256 = (Get-FileHash -LiteralPath $path -Algorithm SHA256).Hash.ToLowerInvariant()
+        Sha256 = $hash
         RequiresRemoteBuild = $false
     }
 }

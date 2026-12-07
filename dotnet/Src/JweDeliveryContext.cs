@@ -26,10 +26,13 @@ public sealed class JweDecryptor
 {
     private const int MaxJweLength = 16384;
     private readonly IEnv _env;
+    private readonly Lock _keyLock = new();
     private RSA? _cachedKey;
     private string? _cachedPem;
 
     public JweDecryptor(IEnv env) => _env = env;
+
+    public void VerifyPrivateKey() => _ = GetPrivateKey();
 
     public DecryptedPayload<T> Decrypt<T>(string encryptedContent)
     {
@@ -47,33 +50,31 @@ public sealed class JweDecryptor
         return new DecryptedPayload<T>(keyId, payload);
     }
 
-    public bool IsReady()
-    {
-        try
-        {
-            _ = GetPrivateKey();
-            return true;
-        }
-        catch (Exception exception) when (exception is InvalidOperationException
-            or CryptographicException or FormatException or ArgumentException)
-        {
-            return false;
-        }
-    }
-
     private RSA GetPrivateKey()
     {
         var pem = AppConfig.Read(_env).DecryptionKeyPem;
-        if (string.IsNullOrEmpty(pem))
+        if (string.IsNullOrWhiteSpace(pem))
             throw new InvalidOperationException(
                 "private key unavailable (EPP_DECRYPTION_KEY_PEM is not set)");
-        if (_cachedKey is not null && _cachedPem == pem) return _cachedKey;
+        lock (_keyLock)
+        {
+            if (_cachedKey is not null && _cachedPem == pem) return _cachedKey;
 
-        var key = RSA.Create();
-        key.ImportFromPem(NormalizePem(pem));
-        _cachedKey = key;
-        _cachedPem = pem;
-        return key;
+            var key = RSA.Create();
+            try
+            {
+                key.ImportFromPem(NormalizePem(pem));
+                _ = key.ExportParameters(includePrivateParameters: true);
+            }
+            catch
+            {
+                key.Dispose();
+                throw;
+            }
+            _cachedKey = key;
+            _cachedPem = pem;
+            return key;
+        }
     }
 
     private static void AssertWellFormed(string encryptedContent)

@@ -4,8 +4,7 @@
     Download the EPP deployment tools, collect settings, and review one deployment plan.
 .DESCRIPTION
     Download only this file. Supporting PowerShell, Bicep, and provider JSON files come from
-    the selected public GitHub repository (Azure-Samples by default), or from the local checkout
-    when -UseLocalSource is specified.
+    the selected public GitHub repository (Azure-Samples by default).
     Microsoft Graph operations reuse the Azure CLI user session through az ad and az rest.
     Interactive setup can select cached tenants, subscriptions, applications, and Azure regions,
     or create a dedicated app registration after final deployment approval.
@@ -25,8 +24,12 @@
 .PARAMETER PackageReleaseTag
     Optional exact stable epp-packages-<run>-<attempt>-<language> tag (javascript, dotnet, or python).
     By default, setup uses the latest stable CI release for the selected language; C# uses dotnet.
-.PARAMETER UseLocalSource
-    Use setup assets and build the selected Function package from the local repository checkout.
+.PARAMETER ProviderEnvironment
+    Provider-specific non-secret settings declared in deployment.environmentVariables.
+    Credentials are never collected here; upload real Key Vault secret versions after deployment.
+.PARAMETER PackagePath
+    Ready-to-deploy ZIP at a local file path or public HTTPS URL. Bypasses GitHub release lookup.
+    Checksum comparison is skipped; archive validation and hash recording remain enabled.
 .PARAMETER ServicePlan
     FC1 for Flex Consumption with a free usage grant, or EP1 for Premium with a warm instance.
     Prompts with FC1 as the interactive default when omitted; required for unattended setup.
@@ -82,7 +85,9 @@ param(
     [string] $SourceRepository = 'Azure-Samples/ExternalPhoneProvider-AzureFunction-Sample',
     [string] $SourceRef = 'main',
     [string] $PackageReleaseTag,
-    [switch] $UseLocalSource,
+    [ValidateNotNullOrEmpty()]
+    [string] $PackagePath,
+    [hashtable] $ProviderEnvironment,
     [switch] $NonInteractive,
     [switch] $InstallPrerequisites,
     [switch] $ForceAuthentication,
@@ -95,62 +100,28 @@ Set-StrictMode -Version Latest
 $repository = $SourceRepository
 $arguments = @{} + $PSBoundParameters
 $arguments.Remove('SourceRef')
-$arguments.Remove('UseLocalSource')
 $arguments.OutputDirectory = $OutputDirectory
 $arguments.SourceRepository = $SourceRepository
 $downloadDirectory = Join-Path ([IO.Path]::GetTempPath()) "epp-download-$([Guid]::NewGuid().ToString('N'))"
 $module = $null
-$localSourceDirectory = $null
 
 try {
-    if ($UseLocalSource) {
-        if ($PSBoundParameters.ContainsKey('SourceRef') -or $PSBoundParameters.ContainsKey('SourceRepository') -or
-            $PSBoundParameters.ContainsKey('PackageReleaseTag')) {
-            throw '-UseLocalSource cannot be combined with -SourceRef, -SourceRepository, or -PackageReleaseTag.'
-        }
-        $localSourceDirectory = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
-        $localSetupDirectory = Join-Path $localSourceDirectory 'setup'
-        $localAssets = @(
-            'support/Epp.Setup.psm1', 'support/Epp.Packages.ps1', 'support/Epp.Graph.ps1',
-            'providers/catalog.json', 'packages/catalog.json', 'infra/main.bicep', 'infra/resources.bicep'
-        )
-        foreach ($file in $localAssets) {
-            if (-not (Test-Path -LiteralPath (Join-Path $localSetupDirectory $file) -PathType Leaf)) {
-                throw "Local source is incomplete; missing setup asset: $file"
-            }
-        }
-        foreach ($scriptName in @('package-javascript.ps1', 'package-dotnet.ps1', 'package-python.ps1')) {
-            if (-not (Test-Path -LiteralPath (Join-Path $localSourceDirectory $scriptName) -PathType Leaf)) {
-                throw "Local source is incomplete; missing package builder: $scriptName"
-            }
-        }
-        foreach ($file in $localAssets) {
-            $destination = Join-Path $downloadDirectory $file
-            New-Item -ItemType Directory -Path (Split-Path -Parent $destination) -Force | Out-Null
-            Copy-Item -LiteralPath (Join-Path $localSetupDirectory $file) -Destination $destination
-        }
-        $sourceBaseUri = 'local working tree (uncommitted source)'
-        $revision = 'local'
-        Write-Host "Using local source from $localSourceDirectory"
+    # Resolve once so a branch update cannot mix scripts, templates, and provider profiles.
+    $revision = $SourceRef
+    if ($revision -notmatch '^[0-9a-fA-F]{40}$') {
+        $commit = Invoke-RestMethod -Uri "https://api.github.com/repos/$repository/commits/$([Uri]::EscapeDataString($SourceRef))" `
+            -Headers @{ 'User-Agent' = 'EPP-Setup'; Accept = 'application/vnd.github+json' } -TimeoutSec 60
+        $revision = $commit.sha
     }
-    else {
-        # Resolve once so a branch update cannot mix scripts, templates, and provider profiles.
-        $revision = $SourceRef
-        if ($revision -notmatch '^[0-9a-fA-F]{40}$') {
-            $commit = Invoke-RestMethod -Uri "https://api.github.com/repos/$repository/commits/$([Uri]::EscapeDataString($SourceRef))" `
-                -Headers @{ 'User-Agent' = 'EPP-Setup'; Accept = 'application/vnd.github+json' } -TimeoutSec 60
-            $revision = $commit.sha
-        }
-        if ($revision -notmatch '^[0-9a-fA-F]{40}$') { throw 'GitHub did not return a valid commit ID.' }
-        $sourceBaseUri = "https://raw.githubusercontent.com/$repository/$revision/setup"
-        Write-Host "Downloading deployment tools from $repository at $revision"
+    if ($revision -notmatch '^[0-9a-fA-F]{40}$') { throw 'GitHub did not return a valid commit ID.' }
+    $sourceBaseUri = "https://raw.githubusercontent.com/$repository/$revision/setup"
+    Write-Host "Downloading deployment tools from $repository at $revision"
 
-        foreach ($file in @('support/Epp.Setup.psm1', 'support/Epp.Packages.ps1', 'support/Epp.Graph.ps1', 'providers/catalog.json', 'packages/catalog.json', 'infra/main.bicep', 'infra/resources.bicep')) {
-            $destination = Join-Path $downloadDirectory $file
-            New-Item -ItemType Directory -Path (Split-Path -Parent $destination) -Force | Out-Null
-            Invoke-WebRequest -Uri "$sourceBaseUri/$file" -OutFile $destination -TimeoutSec 60 -MaximumRedirection 0
-            if ((Get-Item -LiteralPath $destination).Length -eq 0) { throw "GitHub returned an empty file: $file" }
-        }
+    foreach ($file in @('support/Epp.Setup.psm1', 'support/Epp.Packages.ps1', 'support/Epp.Graph.ps1', 'providers/catalog.json', 'packages/catalog.json', 'infra/main.bicep', 'infra/resources.bicep')) {
+        $destination = Join-Path $downloadDirectory $file
+        New-Item -ItemType Directory -Path (Split-Path -Parent $destination) -Force | Out-Null
+        Invoke-WebRequest -Uri "$sourceBaseUri/$file" -OutFile $destination -TimeoutSec 60 -MaximumRedirection 0
+        if ((Get-Item -LiteralPath $destination).Length -eq 0) { throw "GitHub returned an empty file: $file" }
     }
 
     $providerCatalog = Get-Content -LiteralPath (Join-Path $downloadDirectory 'providers/catalog.json') -Raw |
@@ -166,22 +137,12 @@ try {
         }
         $relativePath = "providers/$file"
         $destination = Join-Path $downloadDirectory $relativePath
-        if ($UseLocalSource) {
-            $localProfile = Join-Path $localSetupDirectory $relativePath
-            if (-not (Test-Path -LiteralPath $localProfile -PathType Leaf)) {
-                throw "Local source is incomplete; missing provider profile: $relativePath"
-            }
-            Copy-Item -LiteralPath $localProfile -Destination $destination
-        }
-        else {
-            Invoke-WebRequest -Uri "$sourceBaseUri/$relativePath" -OutFile $destination -TimeoutSec 60 -MaximumRedirection 0
-        }
-        if ((Get-Item -LiteralPath $destination).Length -eq 0) { throw "The source returned an empty file: $relativePath" }
+        Invoke-WebRequest -Uri "$sourceBaseUri/$relativePath" -OutFile $destination -TimeoutSec 60 -MaximumRedirection 0
+        if ((Get-Item -LiteralPath $destination).Length -eq 0) { throw "GitHub returned an empty file: $relativePath" }
     }
 
     $module = Import-Module (Join-Path $downloadDirectory 'support/Epp.Setup.psm1') -PassThru -Force
-    Invoke-EppSetup @arguments -AssetDirectory $downloadDirectory -SourceBaseUri $sourceBaseUri `
-        -UseLocalSource:$UseLocalSource -LocalSourceDirectory $localSourceDirectory
+    Invoke-EppSetup @arguments -AssetDirectory $downloadDirectory -SourceBaseUri $sourceBaseUri
 }
 finally {
     try {

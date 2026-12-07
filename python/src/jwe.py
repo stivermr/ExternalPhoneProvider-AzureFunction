@@ -1,13 +1,11 @@
 from __future__ import annotations
 
 import base64
-import binascii
 import json
 from dataclasses import dataclass
 
 from jwcrypto import jwe as jwe_module
 from jwcrypto import jwk
-from jwcrypto.jwk import InvalidJWKValue
 
 from .config import read_config
 from .models import DeliveryContext
@@ -35,19 +33,18 @@ class JweDecryptor:
         payload = json.loads(token.payload.decode("utf-8"))
         return DecryptedPayload(header.get("kid"), DeliveryContext.from_payload(payload))
 
-    def is_ready(self) -> bool:
-        try:
-            key = self._get_private_key()
-            return key.get("kty") == "RSA" and key.has_private
-        except (InvalidJWKValue, ValueError, TypeError, binascii.Error):
-            return False
+    def verify_private_key(self) -> None:
+        self._get_private_key()
 
     def _get_private_key(self) -> jwk.JWK:
         pem = read_config(self._env).decryption_key_pem
-        if not pem:
+        if not pem or not pem.strip():
             raise ValueError("private key unavailable")
         if self._cached_key is None or self._cached_pem != pem:
-            self._cached_key = jwk.JWK.from_pem(self._normalize_pem(pem).encode("utf-8"))
+            key = jwk.JWK.from_pem(self._normalize_pem(pem).encode("utf-8"))
+            if not key.has_private or key.key_type != "RSA":
+                raise ValueError("RSA private key required")
+            self._cached_key = key
             self._cached_pem = pem
         return self._cached_key
 

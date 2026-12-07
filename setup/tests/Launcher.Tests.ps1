@@ -2,7 +2,6 @@
 $ErrorActionPreference = 'Stop'
 Set-StrictMode -Version Latest
 $setupDirectory = Split-Path -Parent $PSScriptRoot
-$repositoryDirectory = Split-Path -Parent $setupDirectory
 $launcher = Join-Path $setupDirectory 'Setup-Epp.ps1'
 $state = @{
     Revision = 'a' * 40
@@ -64,7 +63,6 @@ function Invoke-WebRequest {
 function Import-Module {
     param($Name, [switch] $PassThru, [switch] $Force)
     $state.Imports++
-    if (-not $state.AssetDirectory) { $state.AssetDirectory = Split-Path -Parent (Split-Path -Parent $Name) }
     Assert ($Name -ceq (Join-Path $state.AssetDirectory 'support/Epp.Setup.psm1')) 'Import only the downloaded setup helper.'
     foreach ($asset in $requiredAssets) {
         Assert (Test-Path -LiteralPath (Join-Path $state.AssetDirectory $asset)) "Missing launcher asset: $asset"
@@ -80,19 +78,11 @@ function Invoke-EppSetup {
     [CmdletBinding()]
     param(
         $TenantId, $SubscriptionId, $ApplicationId, $Provider, $OutputDirectory,
-        $SourceRepository, $AssetDirectory, $SourceBaseUri, [switch] $PassThru,
-        [switch] $UseLocalSource, [string] $LocalSourceDirectory
+        $SourceRepository, $AssetDirectory, $SourceBaseUri, $ProviderEnvironment, $PackagePath, [switch] $PassThru
     )
     $state.SetupArguments = @{} + $PSBoundParameters
-    Assert ($SourceRepository -ceq $state.Repository -and $AssetDirectory -ceq $state.AssetDirectory) `
-        "Preserve the selected source repository and downloaded assets (repo='$SourceRepository', expected='$($state.Repository)', assets='$AssetDirectory', expectedAssets='$($state.AssetDirectory)')."
-    if ($UseLocalSource) {
-        Assert ($SourceBaseUri -ceq 'local working tree (uncommitted source)' -and
-            $LocalSourceDirectory -ceq $repositoryDirectory) 'Forward the local source location to the helper.'
-    }
-    else {
-        Assert ($SourceBaseUri -ceq "https://raw.githubusercontent.com/$($state.Repository)/$($state.Revision)/setup") 'Forward the resolved commit to the helper.'
-    }
+    Assert ($SourceRepository -ceq $state.Repository -and $AssetDirectory -ceq $state.AssetDirectory) 'Preserve the selected source repository and downloaded assets.'
+    Assert ($SourceBaseUri -ceq "https://raw.githubusercontent.com/$($state.Repository)/$($state.Revision)/setup") 'Forward the resolved commit to the helper.'
     if ($state.SetupError) { throw $state.SetupError }
     if ($PassThru) { return [pscustomobject]@{ Marker = 'completed' } }
 }
@@ -110,7 +100,9 @@ try {
     foreach ($repository in @('Azure-Samples/ExternalPhoneProvider-AzureFunction-Sample', 'unit/epp-fork')) {
         $state.Repository = $repository
         Reset-TestState
-        $result = & $launcher @parameters -SourceRepository $repository -SourceRef review-probe -Provider Telesign -PassThru
+        $result = & $launcher @parameters -SourceRepository $repository -SourceRef review-probe -Provider Telesign `
+            -PackagePath '.\provider.zip' -PassThru
+        Assert ($state.SetupArguments.PackagePath -ceq '.\provider.zip') 'Forward direct package input unchanged.'
         Assert ($result.Marker -ceq 'completed' -and $state.SetupArguments.PassThru) 'Forward PassThru and return the helper result.'
         foreach ($name in $parameters.Keys) {
             Assert ($state.SetupArguments[$name] -ceq $parameters[$name]) "Forward $name unchanged."
@@ -122,17 +114,10 @@ try {
         Reset-TestState
         $result = & $launcher @parameters -SourceRepository $repository -SourceRef $state.Revision
         Assert ($null -eq $result -and -not $state.SetupArguments.ContainsKey('Provider')) 'Preserve omitted provider selection without emitting a default result.'
+        Assert (-not $state.SetupArguments.ContainsKey('PackagePath')) 'Preserve default release-based setup when no direct package is supplied.'
         Assert ($state.Lookups -eq 0 -and $state.Requests.Count -eq $requiredAssets.Count) 'Skip commit lookup for a pinned revision without skipping provider profiles.'
         Assert-Cleanup
     }
-
-    $state.Repository = 'Azure-Samples/ExternalPhoneProvider-AzureFunction-Sample'
-    Reset-TestState
-    $result = & $launcher @parameters -UseLocalSource -PassThru
-    Assert ($result.Marker -ceq 'completed' -and $state.SetupArguments.UseLocalSource) 'Enable local setup source and return PassThru.'
-    Assert ($state.SetupArguments.LocalSourceDirectory -ceq $repositoryDirectory) 'Use the repository containing the launcher.'
-    Assert ($state.Lookups -eq 0 -and $state.Requests.Count -eq 0) 'Local source mode must not contact GitHub for setup assets.'
-    Assert-Cleanup
 
     foreach ($files in @(@('../escape.json'), @('Telesign.json'), @('telesign.json', 'telesign.json'))) {
         Reset-TestState
@@ -159,7 +144,13 @@ try {
         Assert ($state.Imports -eq $(if ($failure -eq 'setup') { 1 } else { 0 })) 'Do not invoke setup after an incomplete download.'
         Assert-Cleanup
     }
-    Write-Host 'Launcher pinned downloads, provider profiles, argument forwarding, PassThru, catalog guards, and cleanup checks passed.'
+    Reset-TestState
+    $environment = @{ SAMPLE_SERVICE_ID = 'svc-1234' }
+    $null = & $launcher @parameters -SourceRepository $state.Repository -SourceRef $state.Revision `
+        -Provider Telesign -ProviderEnvironment $environment
+    Assert ($state.Lookups -eq 0 -and $state.SetupArguments.ProviderEnvironment.SAMPLE_SERVICE_ID -ceq $environment.SAMPLE_SERVICE_ID) 'Forward declared non-secret input to the generic helper without changing catalog downloads.'
+    Assert-Cleanup
+    Write-Host 'Pinned downloads, provider profiles, environment forwarding, PassThru, catalog guards, and cleanup checks passed.'
 }
 finally {
     if ($state.AssetDirectory -and (Test-Path -LiteralPath $state.AssetDirectory)) {

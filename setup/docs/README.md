@@ -5,6 +5,8 @@
 Use the [deployment guide](../../docs/GETTING-STARTED.md) for your first deployment.
 This reference covers permissions, configuration, repeatable deployments, and maintenance.
 Use the [documentation index](../../docs/README.md) to choose between guides.
+Provider-owned forks use this same launcher; see
+[Telephony provider guide (BYOT)](../../docs/Telephony%20provider%20guide-%20Bring%20Your%20Own%20Telephony%20%28BYOT%29.md).
 
 | Task | Section |
 | --- | --- |
@@ -56,7 +58,7 @@ before running it. Azure roles and Microsoft Entra roles grant access to differe
 See [Azure built-in roles](https://learn.microsoft.com/azure/role-based-access-control/built-in-roles)
 and [application creation permissions](https://learn.microsoft.com/graph/api/application-post-applications?view=graph-rest-1.0#permissions).
 
-Microsoft Graph calls use the Azure CLI user session. Setup uses the Microsoft Graph beta
+Microsoft Graph calls use the Azure CLI user session. OAuth setup uses the Microsoft Graph beta
 [allowed-tenants configuration](https://learn.microsoft.com/graph/api/resources/allowedtenantsaudience?view=graph-rest-beta);
 confirm that your tenant permits this configuration.
 
@@ -117,7 +119,8 @@ creating the app.
 
 Setup keeps public ingress closed while preparing the resources and encryption key. It checks
 Easy Auth before opening ingress and verifies Function registration after publication.
-Wait for **Deployment completed successfully** and the saved summary.
+Wait for **Infrastructure and Function deployment completed successfully** and the saved summary.
+This confirms deployment, not live provider delivery.
 
 If a new application is created but deployment fails later, use the client ID saved in
 `application-<client-id>.json` and the original prefix when retrying.
@@ -154,77 +157,6 @@ The resource-name suffix comes from the subscription, application client ID, and
 Keep those values for reruns. Changing the provider or location while retaining them can
 reconfigure the existing deployment rather than create another endpoint.
 
-### JavaScript example
-
-Use this PowerShell configuration to select JavaScript. Replace the sample IDs and deployment
-values with values for your tenant. The final deployment approval remains interactive:
-
-```powershell
-$setupParameters = @{
-    TenantId       = '<customer-tenant-id>'
-    SubscriptionId = '<subscription-id>'
-    ApplicationId  = '<existing-client-id>'
-    Location       = 'westus2'
-    Language       = 'javascript'
-    ServicePlan    = 'EP1'
-    Provider       = 'telesign'
-    ResourcePrefix = 'contoso'
-}
-
-.\Setup-Epp.ps1 @setupParameters
-```
-
-JavaScript is the default runtime, so `Language` can be omitted. From a repository checkout,
-add `-UseLocalSource` to the invocation to build the package from the local JavaScript source.
-
-### Python example
-
-Use this PowerShell configuration to select Python. Replace the sample IDs and deployment
-values with values for your tenant. The final deployment approval remains interactive:
-
-```powershell
-$setupParameters = @{
-    TenantId       = '<customer-tenant-id>'
-    SubscriptionId = '<subscription-id>'
-    ApplicationId  = '<existing-client-id>'
-    Location       = 'westus2'
-    Language       = 'python'
-    ServicePlan    = 'EP1'
-    Provider       = 'telesign'
-    ResourcePrefix = 'contoso'
-}
-
-.\Setup-Epp.ps1 @setupParameters
-```
-
-From a repository checkout, add `-UseLocalSource` to build the package from local Python source.
-The Python package builder requires Linux, Python 3.11, and pip; use the released package
-workflow if those tools are unavailable.
-
-### C# / .NET example
-
-Use this PowerShell configuration to select the .NET runtime. Replace the sample IDs and
-deployment values with values for your tenant. The final deployment approval remains interactive:
-
-```powershell
-$setupParameters = @{
-    TenantId       = '<customer-tenant-id>'
-    SubscriptionId = '<subscription-id>'
-    ApplicationId  = '<existing-client-id>'
-    Location       = 'westus2'
-    Language       = 'csharp'
-    ServicePlan    = 'EP1'
-    Provider       = 'telesign'
-    ResourcePrefix = 'contoso'
-}
-
-.\Setup-Epp.ps1 @setupParameters
-```
-
-`csharp` is the documented language name; `dotnet` is also accepted. From a repository checkout,
-add `-UseLocalSource` to the invocation to build the package from the local .NET source instead
-of using the latest stable release.
-
 ### After approving the plan
 
 Use these milestones to follow the deployment:
@@ -260,13 +192,21 @@ Unattended setup requires an existing `-ApplicationId`.
 
 Setup configures:
 
-- Organizational multitenancy and an allowed-tenant list containing the provider tenants,
+- For OAuth providers, organizational multitenancy and an allowed-tenant list containing the provider tenants,
   while preserving existing allowed tenants. The application home tenant remains allowed.
+- For API-key providers, a single-tenant (`AzureADMyOrg`) endpoint application, with no
+  provider-tenant restriction configuration.
 - The endpoint enterprise application, required assignment, and the `Epp.Invoke` role assigned
   to the Microsoft phone-provider service principal.
 - Microsoft Graph `Application.Read.All` for that Microsoft service principal.
 - The identifier URI, public encryption certificate, and Easy Auth caller restriction.
-- A federated credential for the outbound managed identity.
+- For OAuth providers only, an outbound user-assigned managed identity and its federated credential.
+
+API-key setup stops if an existing endpoint application is multi-tenant. Review that application's
+provider dependencies and trusts manually, or choose a new dedicated application. Setup does not
+automatically convert it to single-tenant or remove existing tenant restrictions or federation.
+Incoming Microsoft caller authentication, app-role grants, encryption, and the Function's
+system-assigned identity remain required for both authentication modes.
 
 Exact existing issuer/subject/audience federation matches are reused. Other trusts are preserved.
 Complete [provider-side authorization](../../docs/ONBOARDING.md#complete-provider-authentication)
@@ -402,6 +342,14 @@ For deliberate replacement, use `-CertificateAction Replace` instead.
 | `-OutputDirectory` | Private output folder; default is `epp-output` beside the launcher |
 | `-PassThru` | Return the structured deployment result in addition to saving it |
 | `-SourceRepository`, `-SourceRef`, `-PackageReleaseTag` | Pin [source and packages](#source-versioning) |
+| `-PackagePath` | Deploy a ready-to-run ZIP from a local path or public HTTPS URL without GitHub release lookup or checksum comparison |
+| `-ProviderEnvironment` | Dictionary of declared **non-secret** provider inputs; required inputs are collected before approval, and reruns preserve their current values |
+
+For provider-fork profiles using API keys, setup never asks for credentials. After approval,
+it creates disabled placeholders only for missing credential secrets and preserves existing
+versions without reading their values. Upload new enabled versions with real credentials in
+the reported Key Vault after setup; never enable the dummy values.
+See [API-key credential handoff](../../docs/Telephony%20provider%20guide-%20Bring%20Your%20Own%20Telephony%20%28BYOT%29.md#appendix-a-alternative-api-key-authentication).
 
 ## Source versioning
 
@@ -425,14 +373,29 @@ matching language tag with `-PackageReleaseTag`. Use the values recorded in the 
 To deploy custom source, publish a reviewed public fork and matching stable package release,
 then select that repository, source commit, and release.
 
-When running from a repository checkout, use `.\setup\Setup-Epp.ps1 -UseLocalSource` to load
-the setup assets and build the selected Function package from that working tree. This includes
-uncommitted changes such as a new readiness route. The generated ZIP is checked with the same
-deployment archive validation as a CI release. Do not combine `-UseLocalSource` with
-`-SourceRepository`, `-SourceRef`, or `-PackageReleaseTag`. The Python package builder requires
-Linux, JavaScript requires npm, and C# requires the .NET SDK; Python additionally requires
-Python 3.11 and pip. Install the selected runtime's build tools, or use the released-package
-workflow.
+### Use a ZIP directly
+
+Supply a local ZIP or a public HTTPS URL instead of selecting a GitHub release:
+
+```powershell
+# Tenant, subscription, and application selection remain interactive.
+.\Setup-Epp.ps1 -SourceRef byot -Language javascript `
+    -PackagePath '.\released-package-byot.zip'
+
+.\Setup-Epp.ps1 -SourceRef byot -Language javascript `
+    -PackagePath 'https://downloads.contoso.com/released-package-byot.zip'
+```
+
+Replace the example URL with the actual download URL. HTTPS URLs must use a public hostname
+on port 443, without embedded credentials, query strings, or fragments. Local paths may be
+relative or absolute. Supply a ready-to-deploy ZIP with the selected runtime's entry point
+and dependencies, not a source archive.
+
+`-PackagePath` cannot be combined with `-PackageReleaseTag`. It skips GitHub release lookup
+and checksum comparison, but still validates the archive and records its hash. The plan
+identifies that hash as unverified; the saved summary sets `packageChecksumVerified` to `false`.
+Setup stages the ZIP before approval and still downloads setup assets from `SourceRef`.
+Omitting `-PackagePath` retains the existing release selection and checksum verification.
 
 ## Read the deployment summary
 

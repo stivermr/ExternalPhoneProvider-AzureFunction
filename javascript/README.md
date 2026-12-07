@@ -57,6 +57,11 @@ local evaluation uses a local test key.
 `POST /api/SendOtp` follows the [HTTP contract](../docs/CONTRACT.md#http-request).
 Easy Auth validates the caller in Azure. The handler validates the envelope and decrypts the JWE.
 
+`GET` / `HEAD /api/health/ready` provides the non-delivering readiness probe for
+[multi-region resiliency](../docs/MULTI-REGION-RESILIENCY.md#4-add-a-readiness-endpoint),
+returning `200` when the configured decryption key is usable and `503` otherwise with
+`Cache-Control: no-store`.
+
 **Evaluation** returns the nonce before provider work. **Live** requests obtain an OAuth token
 and send through the selected adapter. A live success confirms provider acceptance; verify
 recipient delivery separately and investigate timeouts before retrying.
@@ -69,6 +74,7 @@ See [built-in provider behavior](../TECHNICAL.md#built-in-providers) and
 | Source | Purpose |
 | --- | --- |
 | [SendOtp.js](src/functions/SendOtp.js) | HTTP orchestration and shutdown cancellation |
+| [HealthReady.js](src/functions/HealthReady.js) | Multi-region readiness probe (`/api/health/ready`) |
 | [config.js](src/functions/config.js) | Deployment settings |
 | [entraPayload.js](src/functions/entraPayload.js) | Envelope parsing and validation |
 | [delivery.js](src/functions/delivery.js) | Decrypted context and provider-neutral delivery |
@@ -80,5 +86,5 @@ See [built-in provider behavior](../TECHNICAL.md#built-in-providers) and
 | [providers](src/functions/providers/) | Provider-specific request and response rules |
 | [test](test/) | Offline tests |
 
-To extend the sample, follow [Add a provider](../docs/BRING-YOUR-OWN-PROVIDER.md).
+To extend the sample, follow the [Telephony provider guide (BYOT)](../docs/Telephony%20provider%20guide-%20Bring%20Your%20Own%20Telephony%20%28BYOT%29.md).
 For diagnostics, use the [JavaScript event queries](../docs/MONITORING.md#application-events).

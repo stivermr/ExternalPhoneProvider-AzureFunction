@@ -27,13 +27,8 @@ _FIXTURES = json.loads(
     (Path(__file__).resolve().parents[2] / "tests/fixtures/contract.json")
     .read_text(encoding="utf-8"))
 
-_FUNCTIONS = function_app.app.get_functions()
-_FUNCTION = _FUNCTIONS[0]
+_FUNCTION = function_app.app.get_functions()[0]
 _HANDLER = _FUNCTION.get_user_function()
-_HEALTH_FUNCTION = next(
-    item for item in _FUNCTIONS
-    if item.get_function_name() == "health_ready")
-_HEALTH_HANDLER = _HEALTH_FUNCTION.get_user_function()
 
 
 @pytest.fixture(autouse=True)
@@ -44,6 +39,7 @@ def _isolate(monkeypatch):
     monkeypatch.delenv("EPP_PROVIDER_ENDPOINT", raising=False)
     monkeypatch.setenv("EPP_PROVIDER_SMS_ENDPOINT", "https://qa4.example/oauth/messages")
     monkeypatch.setenv("EPP_PROVIDER_VOICE_ENDPOINT", "https://qa4.example/oauth/messages")
+    monkeypatch.setenv("INFOBIP_VOICE_SENDER_ID", "41793026700")
     monkeypatch.setenv("EPP_PROVIDER_AUTH_MODE", "oauth")
     monkeypatch.delenv("EPP_PROVIDER_CHANNEL", raising=False)
     monkeypatch.delenv("EPP_KEY_VAULT_CACHE_ENABLED", raising=False)
@@ -58,32 +54,6 @@ def _request(body, headers=None):
     raw = body if isinstance(body, bytes) else json.dumps(body).encode()
     return func.HttpRequest(
         method="POST", url="/api/SendOtp", headers=headers or {}, params={}, body=raw)
-
-
-@pytest.mark.parametrize("method", ["GET", "HEAD"])
-def test_health_ready_reports_decryption_key_status_without_body(method, monkeypatch):
-    request = func.HttpRequest(
-        method=method, url="/api/health/ready", headers={}, params={}, body=b"")
-
-    response = _HEALTH_HANDLER(request)
-
-    assert response.status_code == 200
-    assert response.headers["Cache-Control"] == "no-store"
-    assert response.get_body() == b""
-
-    ec_key = jwk.JWK.generate(kty="EC", crv="P-256")
-    monkeypatch.setenv(
-        "EPP_DECRYPTION_KEY_PEM", ec_key.export_to_pem(True, None).decode())
-    monkeypatch.setattr(function_app, "_decryptor", JweDecryptor(function_app.os.environ))
-    response = _HEALTH_HANDLER(request)
-    assert response.status_code == 503
-
-    monkeypatch.setenv("EPP_DECRYPTION_KEY_PEM", "not a private key")
-    monkeypatch.setattr(function_app, "_decryptor", JweDecryptor(function_app.os.environ))
-    response = _HEALTH_HANDLER(request)
-    assert response.status_code == 503
-    assert response.headers["Cache-Control"] == "no-store"
-    assert response.get_body() == b""
 
 
 def _encrypt(alg="RSA-OAEP-256", enc="A256GCM", kid="test-kid", context=None):

@@ -141,14 +141,14 @@ Guided setup supplies these values. For local or manual deployment, start with
 | `FUNCTIONS_WORKER_RUNTIME` | `node`, `python`, or `dotnet-isolated` for local hosting and EP1. FC1 uses `functionAppConfig.runtime`. |
 | `EPP_DECRYPTION_KEY_PEM` | Local test PEM/base64 PEM, or a versioned Key Vault reference in Azure |
 | `EPP_ENCRYPTION_KEY_ID` | Optional expected JWE key ID for the advisory check |
-| `EPP_PROVIDER_NAME` | `infobip`, `soprano`, or `telesign` |
-| `EPP_PROVIDER_AUTH_MODE` | `oauth` |
+| `EPP_PROVIDER_NAME` | Registered adapter ID: bundled `infobip`, `soprano`, `telesign`, or a provider-fork adapter |
+| `EPP_PROVIDER_AUTH_MODE` | `oauth` or `apiKey`, matching the adapter |
 | `EPP_PROVIDER_SMS_ENDPOINT` | Complete HTTPS SMS URL from the selected provider profile |
 | `EPP_PROVIDER_VOICE_ENDPOINT` | Complete HTTPS voice URL from the selected provider profile |
-| `EPP_PROVIDER_TENANT_ID` | Provider token-issuing tenant |
-| `EPP_PROVIDER_SCOPE` | Provider API scope ending in `/.default` |
-| `EPP_OUTBOUND_CLIENT_ID` | Customer application client ID used for token exchange |
-| `EPP_OUTBOUND_MI_CLIENT_ID` | Outbound user-assigned managed identity client ID |
+| `EPP_PROVIDER_TENANT_ID` | OAuth provider token-issuing tenant; omitted for tenant-less API-key providers |
+| `EPP_PROVIDER_SCOPE` | OAuth provider API scope ending in `/.default` |
+| `EPP_OUTBOUND_CLIENT_ID` | OAuth customer application client ID used for token exchange |
+| `EPP_OUTBOUND_MI_CLIENT_ID` | OAuth outbound user-assigned managed identity client ID |
 | `EPP_PROVIDER_TIMEOUT_MS` | Provider HTTP timeout; default `1500`, maximum `2500` milliseconds |
 
 The selected channel uses its own endpoint. URLs must be absolute HTTPS URLs with a hostname,
@@ -175,6 +175,16 @@ HTTP timeout. Acquisition failures return `502` and log `credential_unavailable`
 
 Complete [provider authorization](docs/ONBOARDING.md#complete-provider-authentication) and restart
 the worker after changing credential configuration. Evaluation returns before provider work.
+
+Provider forks can instead use the shared API-key credential service. The adapter declares its
+Key Vault secret name and optional identity-secret name; the Function system identity reads
+current enabled, usable versions on live requests. Setup creates only missing disabled
+placeholders and never obtains credential values. Customers upload real enabled versions
+after deployment. No outbound OAuth identity is created for this mode.
+
+Additional provider-specific non-secret settings come from
+[`deployment.environmentVariables`](docs/Telephony%20provider%20guide-%20Bring%20Your%20Own%20Telephony%20%28BYOT%29.md#appendix-b-additional-non-secret-settings).
+These supplement, but cannot override, shared runtime or authentication settings.
 
 ### Local settings and Azure settings
 
@@ -203,13 +213,13 @@ federation. Provider authorization is completed separately from Azure deployment
 The [Infobip profile](setup/providers/infobip.json) uses `api.infobip.com` for Global routing and
 `api-eu.infobip.com` for EU routing.
 
-SMS maps the message to `content.text`; voice sends `text`, the request locale (default `en`),
-and the configured adapter voice `Joanna`. Infobip manages sender and caller-ID selection.
-Confirm destination and sender requirements with the provider.
+SMS maps the message to `content.text`. Voice uses `/tts/3/single`, converts locales such as
+`en-US` to `en`, and reads `from` from `INFOBIP_VOICE_SENDER_ID`. Setup defaults this setting
+to `Microsoft`. Like Telesign, voice paces the supplied `otp` and repeats the message twice.
 
 The adapter recognizes `ACCEPTED`, `PENDING`, and `DELIVERED` as accepted outcomes on successful
 HTTP responses. See the [SMS API](https://www.infobip.com/docs/api/channels/sms/outbound-sms/send-message/send-sms-messages)
-and [voice API](https://www.infobip.com/docs/api/channels/voice/voice-message/voice-message-sending-operations/send-advanced-voice-tts).
+and [voice API](https://www.infobip.com/docs/api/channels/voice/voice-message/voice-message-sending-operations/send-single-voice-tts).
 
 ### Soprano
 
@@ -230,8 +240,8 @@ API application ID, scope, and channel URLs.
 
 The adapter sends `recipient.phone_number`, `message.text`, optional `message.language`,
 `channels`, and `correlation_id`. Phone numbers must match `^\+[1-9][0-9]{1,14}$`.
-SMS preserves the message. Voice separates standalone six-digit passcodes with commas and
-repeats the message twice.
+SMS preserves the message. Voice comma-separates exact occurrences of the supplied `otp`
+and repeats the message twice. Missing or empty `otp` leaves the text unformatted; no code is inferred.
 
 When supplied, `riskContext.scenario` maps to `account_lifecycle_event` and `ipAddress` maps to
 `originating_ip`. Values are forwarded unchanged; confirm accepted values with Telesign.
@@ -263,7 +273,7 @@ after changes.
 
 ## Extend the sample
 
-Use the existing provider interfaces and [add a provider](docs/BRING-YOUR-OWN-PROVIDER.md).
+Use the existing provider interfaces and follow the [Telephony provider guide (BYOT)](docs/Telephony%20provider%20guide-%20Bring%20Your%20Own%20Telephony%20%28BYOT%29.md).
 For another runtime, implement the [HTTP contract](docs/CONTRACT.md) and
 [log schema](docs/LOGGING.md), add matching tests, and integrate with
 [CI](.github/workflows/ci.yml).

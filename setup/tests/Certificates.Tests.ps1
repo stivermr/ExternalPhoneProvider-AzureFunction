@@ -281,7 +281,7 @@ try {
             }
 
             $script:Application = [pscustomobject]@{
-                Id = 'application-object'; AppId = $inputs.ApplicationId; SignInAudience = 'AzureADMultipleOrgs'
+                Id = 'application-object'; AppId = $inputs.ApplicationId; SignInAudience = 'AzureADMyOrg'
                 TokenEncryptionKeyId = $null; IdentifierUris = @('api://preserve'); KeyCredentials = @()
                 PasswordCredentials = @('preserve-client-secret')
             }
@@ -305,8 +305,16 @@ try {
             Assert-Throws { Get-EppCertificatePlan @planArgs -CertificateAction Reuse -NonInteractive } 'No encryption certificate'
             Assert-Throws { Get-EppCertificatePlan @planArgs -KeyVaultCertificateId $certificateId -NonInteractive } 'only valid'
             $context.CertificatePlan = $createPlan
+            $registration.Remove('ConfigureFederation')
             Set-EppApplicationEndpoint @registration -KeyId $createPlan.KeyId
+            $registration.ConfigureFederation = $false
             Assert-EppApplicationEncryption -Application $script:Application -Certificate $issued.Certificate -KeyId $createPlan.KeyId -Plan $createPlan
+            Assert ($script:Application.SignInAudience -ceq 'AzureADMyOrg') 'API-key endpoint registration must preserve single tenancy and skip federation even with its default enabled.'
+            $beforeWrites = $script:GraphWrites
+            $script:Application.SignInAudience = 'AzureADMultipleOrgs'
+            Assert-Throws { Set-EppApplicationEndpoint @registration -KeyId $createPlan.KeyId } 'changed after preflight'
+            Assert ($script:GraphWrites -eq $beforeWrites) 'Reject an API-key audience change before registering encryption credentials.'
+            $script:Application.SignInAudience = 'AzureADMyOrg'
             Assert ($script:Application.IdentifierUris -contains 'api://preserve' -and $script:Application.PasswordCredentials[0] -ceq 'preserve-client-secret') 'Preserve unrelated app configuration and client secrets.'
 
             $first = New-TestCredential $certificate $keyId
@@ -512,14 +520,19 @@ try {
                 $script:Calls.Add('publish')
                 return $Inputs.PackageSha256
             }
+            function script:Initialize-EppProviderSecrets { param($Inputs, $Names, $ProviderConfiguration) }
             $script:DeploymentOutputs = @{
                 functionAppName = @{ value = $names.functionApp }; storageAccountName = @{ value = $names.storageAccount }
                 keyVaultName = @{ value = $names.keyVault }; resourceGroupName = @{ value = $names.resourceGroup }
-                outboundPrincipalId = @{ value = $inputs.TenantId }; identifierUri = @{ value = 'api://epp-test' }
+                outboundPrincipalId = @{ value = '' }; identifierUri = @{ value = 'api://epp-test' }
                 endpointUrl = @{ value = 'https://epp-test.azurewebsites.net/api/SendOtp' }
             }
             $provider = @{
                 Id = 'unit'; EndpointRegion = 'global'; AuthenticationMode = 'apiKey'
+                Languages = @('javascript', 'dotnet', 'python'); EnvironmentVariables = @{}
+                Manifest = @{ deployment = @{ authentication = @{
+                    keyVaultSecretName = 'unit-api-key'; identityKeyVaultSecretName = 'unit-api-id'
+                } } }
                 TenantId = $inputs.ProviderTenantId; AccessTokenScopeTenant = $inputs.ProviderTenantId
                 Settings = @{ EPP_PROVIDER_SMS_ENDPOINT = 'https://sms.contoso.com/send'; EPP_PROVIDER_VOICE_ENDPOINT = 'https://voice.contoso.com/send'; EPP_PROVIDER_TENANT_ID = $inputs.ProviderTenantId }
             }
@@ -636,6 +649,7 @@ try {
             }
             $oauthInputs = @{} + $inputs
             $oauthInputs.ProviderAuthentication = 'oauth'
+            $script:Application.SignInAudience = 'AzureADMultipleOrgs'
             $oauthInputs.AccessTokenScopeTenant = '99999999-9999-9999-9999-999999999999'
             $oauthInputs.ProviderAllowedTenantIds = @($inputs.ProviderTenantId, $oauthInputs.AccessTokenScopeTenant)
             $oauthProvider = @{} + $provider
@@ -649,6 +663,7 @@ try {
             $oauthContext.CertificatePlan = Get-EppCertificatePlan @planArgs @reuseArgs -NonInteractive
             $oauthDeployment = @{} + $deployment
             $oauthDeployment.Inputs = $oauthInputs; $oauthDeployment.ProviderConfiguration = $oauthProvider; $oauthDeployment.Context = $oauthContext
+            $script:DeploymentOutputs.outboundPrincipalId.value = $inputs.TenantId
             $result = Invoke-EppDeployment @oauthDeployment
             Assert ($result.providerTenantId -ceq $inputs.ProviderTenantId -and
                 $result.accessTokenScopeTenant -ceq $oauthInputs.AccessTokenScopeTenant) 'OAuth summaries must retain distinct Security Store and access-token tenant IDs.'
@@ -675,6 +690,7 @@ try {
             }
             $context.CertificatePlan = Get-EppCertificatePlan @planArgs @reuseArgs -NonInteractive
             $registration.ConfigureFederation = $true
+            $registration.Inputs = $oauthInputs
             $registration.Outputs.functionAppName = @{ value = $names.functionApp }
             $registration.Outputs.outboundPrincipalId = @{ value = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa' }
             $expectedName = 'epp-aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa-outbound'

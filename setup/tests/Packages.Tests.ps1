@@ -6,7 +6,7 @@ $directory = Join-Path ([IO.Path]::GetTempPath()) "epp-package-tests-$([Guid]::N
 New-Item -ItemType Directory -Path $directory | Out-Null
 try {
     & $module {
-        param($Directory)
+        param($Directory, $SetupDirectory)
 
         function script:Assert($Condition, [string] $Message) {
             if (-not $Condition) { throw $Message }
@@ -34,6 +34,9 @@ try {
         }
         function script:Invoke-EppAz { throw 'Unexpected Azure call (no network allowed).' }
         function script:Invoke-EppDotNet { throw 'Unexpected compiler invocation while consuming a deployment ZIP.' }
+        function script:Invoke-RestMethod { throw 'Direct packages must not request GitHub releases.' }
+        $script:Warnings = [Collections.Generic.List[string]]::new()
+        function script:Write-Warning { param($Message); $script:Warnings.Add($Message) }
         $required = @{
             javascript = @('host.json', 'package.json', 'src/functions/SendOtp.js', 'node_modules/@azure/functions/package.json')
             dotnet = @('host.json', 'worker.config.json', 'functions.metadata', 'dotnet.dll', 'dotnet.runtimeconfig.json', '.azurefunctions/Microsoft.Azure.WebJobs.Extensions.Http.dll')
@@ -102,35 +105,27 @@ try {
             $script:ChecksumText = "$hash  $file"
             $selection.BuildStrategy = if ($language -eq 'dotnet') { 'dotnet-publish' } else { 'remote-build' }
             Assert-Throws { Get-EppPackage -Selection $selection -Directory $Directory } 'deployment ZIPs'
+            $script:ExpectedPackageUrl = 'https://downloads.contoso.com/provider-build.zip'
+            foreach ($source in @($script:PackagePath, $script:ExpectedPackageUrl)) {
+                $selection = Get-EppLanguage -AssetDirectory $SetupDirectory -Language $language -PackagePath $source
+                Assert (-not $selection.ReleaseTag -and -not $selection.ChecksumsUrl) 'Direct packages bypass release and checksum-file lookup.'
+                $script:Downloads.Clear()
+                $script:Warnings.Clear()
+                $package = Get-EppPackage -Selection $selection -Directory $Directory
+                Assert ($package.Sha256 -ceq $hash -and -not $package.RequiresRemoteBuild) 'Copy or download and validate the original deployment bytes.'
+                Assert (-not $package.SourceSha256 -and $script:Warnings.Count -eq 1) 'Warn and record the hash without claiming checksum verification.'
+                Assert ($script:Downloads.Count -eq [int]($source -eq $script:ExpectedPackageUrl)) 'Local ZIPs need no network; direct URLs download only the ZIP.'
+            }
+            $invalidArchive = New-TestArchive @('host.json')
+            $selection = Get-EppLanguage -AssetDirectory $SetupDirectory -Language $language -PackagePath $invalidArchive
+            Assert-Throws { Get-EppPackage -Selection $selection -Directory $Directory } 'must contain exactly one'
         }
-        $localSource = Join-Path $Directory 'local-source'
-        New-Item -ItemType Directory -Path $localSource | Out-Null
-        @'
-param([string] $OutputPath)
-$archive = [IO.Compression.ZipFile]::Open($OutputPath, [IO.Compression.ZipArchiveMode]::Create)
-try {
-    foreach ($name in @('host.json', 'package.json', 'src/functions/SendOtp.js', 'node_modules/@azure/functions/package.json')) {
-        $writer = [IO.StreamWriter]::new($archive.CreateEntry($name).Open())
-        try { $writer.Write('{}') } finally { $writer.Dispose() }
-    }
-}
-finally { $archive.Dispose() }
-'@ | Set-Content -LiteralPath (Join-Path $localSource 'package-javascript.ps1') -Encoding utf8NoBOM
-        $localSelection = Get-EppLanguage -AssetDirectory (Join-Path $PSScriptRoot '../') `
-            -Language javascript -UseLocalSource -LocalSourceDirectory $localSource -PackageOutputDirectory $Directory
-        Assert ($localSelection.IsLocal -and $localSelection.ReleaseTag -ceq 'local' -and
-            $localSelection.Url -ceq 'local://working-tree/epp-local-javascript.zip') 'Select the built local package without a GitHub release.'
-        $script:Downloads.Clear()
-        $localPackage = Get-EppPackage -Selection $localSelection -Directory $Directory
-        Assert (-not $localPackage.RequiresRemoteBuild -and $localPackage.Sha256 -ceq $localPackage.SourceSha256 -and
-            $localPackage.Path -ceq $localSelection.LocalPackagePath -and $script:Downloads.Count -eq 0) `
-            'Validate and use the local package directly without downloading a release.'
-        Assert-Throws {
-            Get-EppLanguage -AssetDirectory (Join-Path $PSScriptRoot '../') -Language javascript `
-                -PackageReleaseTag epp-packages-42-1-javascript -UseLocalSource -LocalSourceDirectory $localSource `
-                -PackageOutputDirectory $Directory
-        } 'cannot be combined with -UseLocalSource'
-
+        Assert-Throws { Get-EppLanguage -AssetDirectory $SetupDirectory -PackagePath $Directory } 'local ZIP file'
+        Assert-Throws { Get-EppLanguage -AssetDirectory $SetupDirectory -PackagePath (Join-Path $Directory 'missing.zip') } 'does not exist'
+        foreach ($url in @('http://downloads.contoso.com/package.zip', 'ftp://downloads.contoso.com/package.zip', 'https://user:password@downloads.contoso.com/package.zip', 'https://downloads.contoso.com/package.zip?token=secret')) {
+            Assert-Throws { Get-EppLanguage -AssetDirectory $SetupDirectory -PackagePath $url } 'public HTTPS'
+        }
+        Assert-Throws { Get-EppLanguage -AssetDirectory $SetupDirectory -PackagePath $script:PackagePath -PackageReleaseTag epp-packages-42-1-python } 'not both'
         $caBundle = '.python_packages/lib/site-packages/certifi/cacert.pem'
         $path = New-TestArchive ($required.python + $caBundle) '-----BEGIN CERTIFICATE-----'
         Assert-EppArchive -Path $path -Language python -Kind ready
@@ -144,7 +139,7 @@ finally { $archive.Dispose() }
             Assert-Throws { Get-EppPublishedChecksum -Text $text -FileName 'released-package.zip' } 'exactly one SHA-256 entry'
         }
         Assert ((Get-EppPublishedChecksum -Text "$('A' * 64) *released-package.zip" -FileName 'released-package.zip') -ceq ('a' * 64)) 'Accept standard binary checksum format and normalize its case.'
-    } $directory
+    } $directory (Split-Path -Parent $PSScriptRoot)
     Write-Host 'Package regression tests passed.'
 }
 finally {

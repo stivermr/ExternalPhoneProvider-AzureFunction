@@ -59,6 +59,11 @@ Easy Auth validates the caller in Azure. The Functions host binds `EntraSendOtpP
 the handler runs. Malformed JSON or invalid enum values can therefore produce a host-generated
 error before application logging.
 
+`GET` / `HEAD /api/health/ready` provides the non-delivering readiness probe for
+[multi-region resiliency](../docs/MULTI-REGION-RESILIENCY.md#4-add-a-readiness-endpoint),
+returning `200` when the configured decryption key is usable and `503` otherwise with
+`Cache-Control: no-store`.
+
 **Evaluation** returns the nonce before provider work. **Live** requests obtain an OAuth token
 and send through the selected adapter. A live success confirms provider acceptance; verify
 recipient delivery separately and investigate timeouts before retrying.
@@ -72,6 +77,7 @@ See [built-in provider behavior](../TECHNICAL.md#built-in-providers) and
 | --- | --- |
 | [Program.cs](Program.cs) | Host, provider, credential-service, and HTTP-client registration |
 | [SendOtp.cs](Functions/SendOtp.cs) | Request handling and delivery orchestration |
+| [HealthReady.cs](Functions/HealthReady.cs) | Multi-region readiness probe (`/api/health/ready`) |
 | [AppConfig.cs](Src/AppConfig.cs) | Deployment settings |
 | [EntraSendOtpPayload.cs](Src/EntraSendOtpPayload.cs) | Bound envelope and validation |
 | [JweDeliveryContext.cs](Src/JweDeliveryContext.cs) | JWE decryption and delivery context |
@@ -83,6 +89,6 @@ See [built-in provider behavior](../TECHNICAL.md#built-in-providers) and
 | [Models.cs](Src/Models.cs) | Outcomes and shared records |
 | [tests](tests/) | Offline tests |
 
-To extend the sample, follow [Add a provider](../docs/BRING-YOUR-OWN-PROVIDER.md).
+To extend the sample, follow the [Telephony provider guide (BYOT)](../docs/Telephony%20provider%20guide-%20Bring%20Your%20Own%20Telephony%20%28BYOT%29.md).
 For diagnostics, verify the deployed [runtime log format](../docs/MONITORING.md#runtime-log-formats)
 and [collection configuration](../docs/APPLICATION-INSIGHTS.md#collection).

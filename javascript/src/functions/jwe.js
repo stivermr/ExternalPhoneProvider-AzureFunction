@@ -25,19 +25,17 @@ function normalizePem(value) {
 function loadPrivateKey(pem) {
     if (!pem) throw new Error('private key unavailable (EPP_DECRYPTION_KEY_PEM is not set)');
     if (cachedKey && cachedPem === pem) return cachedKey;
-    cachedKey = crypto.createPrivateKey(normalizePem(pem));
+    const key = crypto.createPrivateKey(normalizePem(pem));
+    if (key.type !== 'private' || key.asymmetricKeyType !== 'rsa') {
+        throw new Error('private key unavailable (RSA private key is required)');
+    }
+    cachedKey = key;
     cachedPem = pem;
     return cachedKey;
 }
 
-function isDecryptionKeyUsable(pem) {
-    try {
-        const key = loadPrivateKey(pem);
-        return key.type === 'private' && key.asymmetricKeyType === 'rsa';
-    } catch (error) {
-        if (error instanceof Error) return false;
-        throw error;
-    }
+function verifyDecryptionKey(decryptionKeyPem) {
+    loadPrivateKey(decryptionKeyPem);
 }
 
 function readProtectedHeader(compactJwe) {
@@ -63,5 +61,5 @@ module.exports = {
     MAX_JWE_LENGTH,
     assertWellFormedJwe,
     decryptDeliveryContext,
-    isDecryptionKeyUsable,
+    verifyDecryptionKey,
 };

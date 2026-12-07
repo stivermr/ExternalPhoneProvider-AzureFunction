@@ -1,15 +1,27 @@
 'use strict';
 
-const { test, mock } = require('node:test');
+const { test, beforeEach, afterEach, mock } = require('node:test');
 const assert = require('node:assert/strict');
 const crypto = require('node:crypto');
 const Module = require('node:module');
+const tls = require('node:tls');
 
-let options;
+const { publicKey, privateKey } = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
+const ecKeys = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
+
+let registeredName;
+let registeredOptions;
 const originalLoad = Module._load;
 const registration = mock.method(Module, '_load', function (name, ...args) {
     if (name === '@azure/functions') {
-        return { app: { http: (_name, value) => { options = value; } } };
+        return {
+            app: {
+                http: (functionName, options) => {
+                    registeredName = functionName;
+                    registeredOptions = options;
+                },
+            },
+        };
     }
     return originalLoad.call(this, name, ...args);
 });
@@ -19,33 +31,93 @@ try {
     registration.mock.restore();
 }
 
-test('readiness supports GET and HEAD and reports key health without a response body', async () => {
-    const pem = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 })
-        .privateKey.export({ type: 'pkcs8', format: 'pem' });
-    const previous = process.env.EPP_DECRYPTION_KEY_PEM;
-    try {
-        assert.deepEqual(options.methods, ['GET', 'HEAD']);
-        assert.equal(options.route, 'health/ready');
-        process.env.EPP_DECRYPTION_KEY_PEM = pem;
-        const ready = await options.handler();
-        assert.equal(ready.status, 200);
-        assert.deepEqual(ready.headers, { 'Cache-Control': 'no-store' });
-        assert.equal('body' in ready, false);
+const envKeys = [
+    'EPP_DECRYPTION_KEY_PEM',
+    'EPP_PROVIDER_NAME',
+    'EPP_PROVIDER_SMS_ENDPOINT',
+    'EPP_PROVIDER_VOICE_ENDPOINT',
+    'EPP_PROVIDER_AUTH_MODE',
+    'KEY_VAULT_URL',
+];
 
-        process.env.EPP_DECRYPTION_KEY_PEM = 'not a private key';
-        const notReady = await options.handler();
-        assert.equal(notReady.status, 503);
-        assert.deepEqual(notReady.headers, { 'Cache-Control': 'no-store' });
+let savedEnv;
+let fetchMock;
 
-        process.env.EPP_DECRYPTION_KEY_PEM = crypto.generateKeyPairSync('ec', {
-            namedCurve: 'prime256v1',
-        }).privateKey.export({ type: 'pkcs8', format: 'pem' });
-        assert.equal((await options.handler()).status, 503);
+beforeEach(() => {
+    savedEnv = Object.fromEntries(envKeys.map((key) => [key, process.env[key]]));
+    for (const key of envKeys) delete process.env[key];
+    fetchMock = mock.method(global, 'fetch', async () => {
+        throw new Error('Unexpected outbound HTTP call during readiness probe');
+    });
+});
 
-        delete process.env.EPP_DECRYPTION_KEY_PEM;
-        assert.equal((await options.handler()).status, 503);
-    } finally {
-        if (previous === undefined) delete process.env.EPP_DECRYPTION_KEY_PEM;
-        else process.env.EPP_DECRYPTION_KEY_PEM = previous;
+afterEach(() => {
+    mock.restoreAll();
+    for (const [key, value] of Object.entries(savedEnv)) {
+        if (value === undefined) delete process.env[key];
+        else process.env[key] = value;
     }
+});
+
+test('HealthReady registers anonymous GET and HEAD on health/ready', () => {
+    assert.equal(registeredName, 'HealthReady');
+    assert.equal(registeredOptions.route, 'health/ready');
+    assert.deepEqual(registeredOptions.methods, ['GET', 'HEAD']);
+    assert.equal(registeredOptions.authLevel, 'anonymous');
+});
+
+test('GET and HEAD return 200 with no-store and no side effects when RSA key is usable', async () => {
+    const pem = privateKey.export({ type: 'pkcs8', format: 'pem' });
+    const certificate = tls.rootCertificates[0];
+    const variants = [
+        pem,
+        Buffer.from(pem).toString('base64'),
+        `${certificate}\n${pem}`,
+        Buffer.from(`${certificate}\n${pem}`).toString('base64'),
+    ];
+
+    for (const value of variants) {
+        process.env.EPP_DECRYPTION_KEY_PEM = value;
+
+        const getResult = await registeredOptions.handler({ method: 'GET' });
+        assert.equal(getResult.status, 200);
+        assert.equal(getResult.headers['Cache-Control'], 'no-store');
+        assert.deepEqual(getResult.jsonBody, { status: 'ready' });
+        assert.doesNotMatch(JSON.stringify(getResult), /BEGIN|PRIVATE|EPP_|KEY_VAULT/);
+
+        const headResult = await registeredOptions.handler({ method: 'HEAD' });
+        assert.equal(headResult.status, 200);
+        assert.equal(headResult.headers['Cache-Control'], 'no-store');
+        assert.equal(headResult.body, undefined);
+        assert.equal(headResult.jsonBody, undefined);
+    }
+    assert.equal(fetchMock.mock.callCount(), 0);
+});
+
+test('GET and HEAD return generic 503 when decryption key is missing or unusable', async () => {
+    const invalidValues = [
+        undefined,
+        '',
+        '   ',
+        'not-a-pem-or-valid-key',
+        publicKey.export({ type: 'spki', format: 'pem' }),
+        ecKeys.privateKey.export({ type: 'pkcs8', format: 'pem' }),
+    ];
+
+    for (const value of invalidValues) {
+        if (value === undefined) delete process.env.EPP_DECRYPTION_KEY_PEM;
+        else process.env.EPP_DECRYPTION_KEY_PEM = value;
+
+        const getResult = await registeredOptions.handler({ method: 'GET' });
+        assert.equal(getResult.status, 503);
+        assert.equal(getResult.headers['Cache-Control'], 'no-store');
+        assert.deepEqual(getResult.jsonBody, { status: 'unavailable' });
+
+        const headResult = await registeredOptions.handler({ method: 'HEAD' });
+        assert.equal(headResult.status, 503);
+        assert.equal(headResult.headers['Cache-Control'], 'no-store');
+        assert.equal(headResult.body, undefined);
+        assert.equal(headResult.jsonBody, undefined);
+    }
+    assert.equal(fetchMock.mock.callCount(), 0);
 });

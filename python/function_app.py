@@ -240,12 +240,25 @@ def send_otp(req: func.HttpRequest, context: func.Context = None) -> func.HttpRe
     return func.HttpResponse(json.dumps(body), status_code=status_code, mimetype="application/json")
 
 
-atexit.register(_credentials.close)
-
-
+# Anonymous at the Functions layer; Easy Auth excludes this path only when Front Door origin restrictions are active.
 @app.route(route="health/ready", methods=["GET", "HEAD"], auth_level=func.AuthLevel.ANONYMOUS)
 def health_ready(req: func.HttpRequest) -> func.HttpResponse:
+    try:
+        _decryptor.verify_private_key()
+        ready = True
+    except Exception:
+        ready = False
+
+    status_code = 200 if ready else 503
+    headers = {"Cache-Control": "no-store"}
+    if (req.method or "").upper() == "HEAD":
+        return func.HttpResponse(status_code=status_code, headers=headers)
     return func.HttpResponse(
-        status_code=200 if _decryptor.is_ready() else 503,
-        headers={"Cache-Control": "no-store"},
+        json.dumps({"status": "ready" if ready else "unavailable"}),
+        status_code=status_code,
+        mimetype="application/json",
+        headers=headers,
     )
+
+
+atexit.register(_credentials.close)
