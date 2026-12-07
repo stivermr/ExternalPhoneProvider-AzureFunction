@@ -9,16 +9,14 @@ from jwcrypto import jwk
 import function_app
 import src.provider as provider_module
 from src.jwe import JweDecryptor
+from tests.app_functions import registered_functions
 
 _KEY = jwk.JWK.generate(kty="RSA", size=2048)
 _PRIVATE_PEM = _KEY.export_to_pem(True, None).decode()
 _PUBLIC_PEM = _KEY.export_to_pem(False, None).decode()
 _EC_PRIVATE_PEM = jwk.JWK.generate(kty="EC", curve="P-256").export_to_pem(True, None).decode()
 
-_HEALTH_FUNCTION = next(
-    fn for fn in function_app.app.get_functions()
-    if fn.get_function_name() == "health_ready"
-)
+_HEALTH_FUNCTION = registered_functions()["health_ready"]
 _HEALTH_HANDLER = _HEALTH_FUNCTION.get_user_function()
 
 

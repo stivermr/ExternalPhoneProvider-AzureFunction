@@ -15,6 +15,7 @@ from src.jwe import JweDecryptor
 from src.credentials import CredentialTokenService
 from src.models import RiskContext
 from src.providers.soprano import SopranoProvider
+from tests.app_functions import registered_functions
 
 _KEY = jwk.JWK.generate(kty="RSA", size=2048)
 _PRIVATE_PEM = _KEY.export_to_pem(True, None).decode()
@@ -27,7 +28,7 @@ _FIXTURES = json.loads(
     (Path(__file__).resolve().parents[2] / "tests/fixtures/contract.json")
     .read_text(encoding="utf-8"))
 
-_FUNCTION = function_app.app.get_functions()[0]
+_FUNCTION = registered_functions()["send_otp"]
 _HANDLER = _FUNCTION.get_user_function()
 
 
