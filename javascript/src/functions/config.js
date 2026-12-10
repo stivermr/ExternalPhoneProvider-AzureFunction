@@ -10,6 +10,11 @@ class AppConfig {
     constructor(env = process.env) {
         this.decryptionKeyPem = env.EPP_DECRYPTION_KEY_PEM || '';
         this.expectedKeyId = env.EPP_ENCRYPTION_KEY_ID || '';
+        // The optional NEXT slot stages a rotated key so both keys decrypt during a rollover.
+        this.decryptionKeys = Object.freeze([
+            { pem: this.decryptionKeyPem, keyId: this.expectedKeyId.trim() },
+            { pem: env.EPP_DECRYPTION_KEY_PEM_NEXT || '', keyId: (env.EPP_ENCRYPTION_KEY_ID_NEXT || '').trim() },
+        ].filter((key) => key.pem).map((key) => Object.freeze(key)));
         this.providerName = (env.EPP_PROVIDER_NAME || '').trim().toLowerCase();
         this.providerSmsEndpoint = env.EPP_PROVIDER_SMS_ENDPOINT || '';
         this.providerVoiceEndpoint = env.EPP_PROVIDER_VOICE_ENDPOINT || '';

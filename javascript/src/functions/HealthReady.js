@@ -12,7 +12,7 @@ async function healthReadyHandler(request) {
     let ready = false;
     try {
         const config = readConfig();
-        verifyDecryptionKey(config.decryptionKeyPem);
+        verifyDecryptionKey(config.decryptionKeys);
         ready = true;
     } catch {
         ready = false;

@@ -9,6 +9,9 @@ to the regional Function Apps. Each regional Function App is called an **origin*
 This guide uses two active regions, Linux Premium hosting, and the same provider in both regions.
 Start with a validated [single-region endpoint](GETTING-STARTED.md).
 
+To automate the steps below with GitHub Actions, use the
+[multi-region deployment workflows](../deploy/README.md).
+
 ## Architecture
 
 ![One Front Door endpoint routes to two regional Functions, each with Easy Auth, a matching encryption certificate, its own OAuth identity, and regional monitoring](images/multi-region-architecture.png)
@@ -128,8 +131,11 @@ and save. Under **Origin groups** > **your group** > **Origins**, confirm that b
 Function hostnames are enabled. Leave origin managed-identity authentication disabled on this
 route so Front Door preserves the Microsoft caller's `Authorization` header.
 
-The public URL is `https://<front-door-host>/api/SendOtp`. The token audience remains the
-configured endpoint application audience.
+The public URL is `https://<front-door-host>/api/SendOtp`. Before you use it, add
+`api://<front-door-host>/<application-client-id>` to the app registration's **Application ID URIs**.
+Entra ID calls only URLs whose host is bound to an identifier URI; otherwise sign-in logs show
+`AudienceBindingFailed` and no request reaches Front Door. With v1 access tokens (the default),
+that URI is also the token audience, so add it to each Function's Easy Auth **allowed audiences**.
 
 Front Door selects origins using health, priority, latency, and weight. Equal weights do not
 guarantee an exact traffic split. See [routing methods](https://learn.microsoft.com/azure/frontdoor/routing-methods).

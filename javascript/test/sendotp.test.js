@@ -53,7 +53,8 @@ const envKeys = [
     'EPP_PROVIDER_SMS_ENDPOINT', 'EPP_PROVIDER_VOICE_ENDPOINT',
     'EPP_PROVIDER_AUTH_MODE', 'EPP_PROVIDER_TENANT_ID', 'EPP_PROVIDER_SCOPE',
     'EPP_OUTBOUND_CLIENT_ID', 'EPP_OUTBOUND_MI_CLIENT_ID', 'KEY_VAULT_URL',
-    'EPP_DECRYPTION_KEY_PEM', 'INFOBIP_VOICE_SENDER_ID',
+    'EPP_DECRYPTION_KEY_PEM', 'EPP_DECRYPTION_KEY_PEM_NEXT', 'EPP_ENCRYPTION_KEY_ID_NEXT',
+    'INFOBIP_VOICE_SENDER_ID',
     'EPP_KEY_VAULT_CACHE_ENABLED', 'EPP_ACCESS_TOKEN_CACHE_ENABLED',
 ];
 const baseDelivery = {
@@ -583,6 +584,30 @@ test('JWE authenticates original protected bytes and caches PEM-compatible keys'
             assert.equal((await invoke(await envelope({ mode: 2 }))).status, 200);
         }
     }
+});
+
+test('rollover decrypts with either the current or the staged NEXT key', async () => {
+    const current = process.env.EPP_DECRYPTION_KEY_PEM;
+    const other = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 }).privateKey
+        .export({ type: 'pkcs8', format: 'pem' });
+
+    // New key staged in NEXT while the old key is still current.
+    process.env.EPP_DECRYPTION_KEY_PEM = other;
+    process.env.EPP_ENCRYPTION_KEY_ID = 'old-kid';
+    process.env.EPP_DECRYPTION_KEY_PEM_NEXT = current;
+    process.env.EPP_ENCRYPTION_KEY_ID_NEXT = 'PRIVATE-KID';
+    assert.equal((await invoke(await envelope({ mode: 2 }))).status, 200);
+    assert.equal(event('encryption_key_id_mismatch'), undefined);
+
+    // Mislabelled key IDs still decrypt by falling back to the other configured key.
+    process.env.EPP_ENCRYPTION_KEY_ID = 'PRIVATE-KID';
+    process.env.EPP_ENCRYPTION_KEY_ID_NEXT = 'old-kid';
+    assert.equal((await invoke(await envelope({ mode: 2 }))).status, 200);
+
+    // Neither configured key matches the encryption key.
+    process.env.EPP_DECRYPTION_KEY_PEM_NEXT = other;
+    failure(await invoke(await envelope({ mode: 2 })), 400, 'decryption_failed');
+    assert.equal(fetchMock.mock.callCount(), 0);
 });
 
 test('evaluation checks advisory key ID but remains provider-independent', async () => {
