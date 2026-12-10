@@ -8,31 +8,17 @@ param tokenVersion int
 param providerSettings object
 param packageBlobName string
 param language string
-param remoteBuild bool
 @allowed(['FC1', 'EP1'])
 param servicePlan string = 'EP1'
 
 var isFlexConsumption = servicePlan == 'FC1'
 var usesOAuth = providerSettings.EPP_PROVIDER_AUTH_MODE == 'oauth'
 
-var runtimes = {
-  javascript: {
-    worker: 'node'
-    stack: 'NODE|22'
-    version: '22'
-  }
-  dotnet: {
-    worker: 'dotnet-isolated'
-    stack: 'DOTNET-ISOLATED|10.0'
-    version: '10.0'
-  }
-  python: {
-    worker: 'python'
-    stack: 'PYTHON|3.11'
-    version: '3.11'
-  }
+var runtime = {
+  worker: 'node'
+  stack: 'NODE|24'
+  version: '24'
 }
-var runtime = runtimes[language]
 
 var tags = {
   managedBy: 'EPP-Setup'
@@ -225,18 +211,14 @@ resource appSettings 'Microsoft.Web/sites/config@2024-04-01' = {
   }, usesOAuth ? {
     EPP_OUTBOUND_CLIENT_ID: applicationId
     EPP_OUTBOUND_MI_CLIENT_ID: outboundIdentity!.properties.clientId
-  } : {}, isFlexConsumption ? {} : union({
+  } : {}, isFlexConsumption ? {} : {
     FUNCTIONS_EXTENSION_VERSION: '~4'
     FUNCTIONS_WORKER_RUNTIME: runtime.worker
-  }, remoteBuild ? {
-    SCM_DO_BUILD_DURING_DEPLOYMENT: 'true'
-    ENABLE_ORYX_BUILD: 'true'
-  } : {
     WEBSITE_RUN_FROM_PACKAGE: '${storage.properties.primaryEndpoints.blob}${packages.name}/${packageBlobName}'
     WEBSITE_RUN_FROM_PACKAGE_BLOB_MI_RESOURCE_ID: 'SystemAssigned'
     SCM_DO_BUILD_DURING_DEPLOYMENT: 'false'
     ENABLE_ORYX_BUILD: 'false'
-  }))
+  })
 }
 
 resource authentication 'Microsoft.Web/sites/config@2024-04-01' = {

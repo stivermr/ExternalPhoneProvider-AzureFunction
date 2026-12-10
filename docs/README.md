@@ -17,8 +17,6 @@
 - [Infobip, Soprano, and Telesign](../TECHNICAL.md#built-in-providers)
 - [Send OTP API](CONTRACT.md)
 - [JavaScript implementation](../javascript/README.md)
-- [C# implementation](../dotnet/README.md)
-- [Python implementation](../python/README.md)
 - [Telephony provider guide (BYOT)](Telephony%20provider%20guide-%20Bring%20Your%20Own%20Telephony%20%28BYOT%29.md)
 
 ## Advanced deployment

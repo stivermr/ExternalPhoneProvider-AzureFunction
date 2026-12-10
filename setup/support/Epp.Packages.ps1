@@ -1,6 +1,6 @@
 function Get-EppPackageRelease {
     param([string] $SourceRepository, [string] $Tag, [string] $TagPrefix,
-        [ValidateSet('javascript', 'dotnet', 'python')][string] $Language)
+        [ValidateSet('javascript')][string] $Language)
 
     $tagShape = "$TagPrefix<run>-<attempt>-$Language"
     $tagPattern = '^' + [regex]::Escape($TagPrefix) + '[0-9]+-[0-9]+-' + $Language + '\z'
@@ -62,7 +62,7 @@ function Get-EppLanguage {
         throw 'Unsupported or empty language package catalog.'
     }
     $tagPrefix = [string]$catalog['releaseTagPrefix']
-    $strategies = @{ javascript = 'ready'; dotnet = 'ready'; python = 'ready' }
+    $strategies = @{ javascript = 'ready' }
     $seen = @{}
     $entries = @($catalog['packages'])
     foreach ($entry in $entries) {
@@ -74,12 +74,10 @@ function Get-EppLanguage {
         }
         $seen[$entry['id']] = $true
     }
-    if ([string]::IsNullOrWhiteSpace($Language)) { throw 'Language must not be empty. Use javascript, csharp, or python.' }
+    if ([string]::IsNullOrWhiteSpace($Language)) { throw 'Language must not be empty. Use javascript.' }
     $languageId = switch ($Language.ToLowerInvariant()) {
-        { $_ -in @('csharp', 'c#', 'dotnet', '.net') } { 'dotnet'; break }
         { $_ -in @('javascript', 'node.js') } { 'javascript'; break }
-        'python' { 'python'; break }
-        default { throw "Unsupported language '$Language'. Use javascript, csharp, or python." }
+        default { throw "Unsupported language '$Language'. Use javascript." }
     }
     $entry = $entries | Where-Object { $_['id'] -ceq $languageId } | Select-Object -First 1
     if (-not $entry) { throw "The package catalog does not contain the selected language '$Language'." }
@@ -137,51 +135,25 @@ function Get-EppPublishedChecksum {
 function Assert-EppArchive {
     param(
         [string] $Path,
-        [ValidateSet('javascript', 'dotnet', 'python')][string] $Language,
+        [ValidateSet('javascript')][string] $Language,
         [ValidateSet('source', 'ready')][string] $Kind
     )
 
     $archive = [IO.Compression.ZipFile]::OpenRead($Path)
     try {
         $names = @($archive.Entries | ForEach-Object FullName)
-        $required = @('host.json')
-        switch ($Language) {
-            'javascript' {
-                $required += 'package.json'
-                if ($Kind -eq 'ready') { $required += @('src/functions/SendOtp.js', 'node_modules/@azure/functions/package.json') }
-            }
-            'dotnet' {
-                if ($Kind -eq 'source') { $required += 'dotnet.csproj' }
-                else { $required += @('worker.config.json', 'functions.metadata', 'dotnet.dll', 'dotnet.runtimeconfig.json') }
-            }
-            'python' {
-                $required += @('function_app.py', 'requirements.txt', 'src/jwe.py', 'src/provider.py')
-                if ($Kind -eq 'ready') { $required += '.python_packages/lib/site-packages/azure/functions/__init__.py' }
-            }
-        }
+        $required = @('host.json', 'package.json')
+        if ($Kind -eq 'ready') { $required += @('src/functions/SendOtp.js', 'node_modules/@azure/functions/package.json') }
         foreach ($file in $required) {
             if (@($names | Where-Object { $_ -ceq $file }).Count -ne 1) {
                 throw "The $Language $Kind ZIP must contain exactly one '$file' at its required deployment path."
             }
-        }
-        if ($Language -eq 'dotnet' -and $Kind -eq 'ready' -and -not @($names | Where-Object { $_ -cmatch '^\.azurefunctions/[^/]+\.dll$' }).Count) {
-            throw 'The .NET publish output contains no Azure Functions extension assemblies.'
         }
         if (@($names | Where-Object { $_ -match '\\|(^|/)\.\.?(/|$)|^/|^[a-zA-Z]:' }).Count) {
             throw 'The Function ZIP contains an absolute or traversing archive path.'
         }
         foreach ($entry in $archive.Entries) {
             if ($entry.FullName -match '(?i)(^|/)(local\.settings[^/]*\.json|\.env(?:\.[^/]*)?|[^/]+\.(pfx|p12|pem|key))$') {
-                # Python's certifi dependency ships public CA roots, not an application private key.
-                if ($Language -eq 'python' -and $Kind -eq 'ready' -and
-                    $entry.FullName -ceq '.python_packages/lib/site-packages/certifi/cacert.pem') {
-                    $reader = [IO.StreamReader]::new($entry.Open())
-                    try {
-                        if ($reader.ReadToEnd() -match '-----BEGIN [^-]*PRIVATE KEY-----') { throw 'The CA bundle contains a private key.' }
-                    }
-                    finally { $reader.Dispose() }
-                    continue
-                }
                 throw 'The Function ZIP contains local settings or key material. Do not deploy this package.'
             }
         }
@@ -220,6 +192,5 @@ function Get-EppPackage {
         Path = $path
         SourceSha256 = $expected
         Sha256 = $hash
-        RequiresRemoteBuild = $false
     }
 }

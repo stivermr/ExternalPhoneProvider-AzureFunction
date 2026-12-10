@@ -182,7 +182,7 @@ are governed by the tenant's authentication configuration.
 | `delivery_failed` | Unexpected handler failure |
 
 Errors include a generated `requestId`. A `correlationId` and safe validation `reason` are included
-when available. Easy Auth and C# input-binding failures occur before the handler and can have a
+when available. Easy Auth failures occur before the handler and can have a
 different response format.
 
 For credential acquisition failures, use the correlated application events:

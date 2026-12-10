@@ -27,7 +27,6 @@ your tenant. Start in a separate test environment. See
 | Application client ID | Dedicated app registration, or create an app interactively | `-ApplicationId` |
 | Azure region | Available region that meets quota and organization requirements | `-Location` |
 | Provider | Your selected integration | `-Provider infobip`, `-Provider soprano`, or `-Provider telesign` |
-| Runtime | JavaScript, C#, or Python | `-Language javascript` (default), `-Language csharp`, or `-Language python` |
 | Hosting plan | Flex Consumption or Premium | `-ServicePlan FC1` or `-ServicePlan EP1` |
 | Resource prefix | 2-8 lowercase letters or digits, starting with a letter | `-ResourcePrefix`; interactive default `epp` |
 | Existing encryption certificate | Registered key ID and versioned Key Vault certificate URL | [Certificate options](../setup/docs/README.md#encryption-certificate-selection) |
@@ -152,8 +151,7 @@ after setup, and retain the deployment summary and policy snapshots in restricte
 <a id="optional-local-development-and-manual-deployment"></a>
 ## Custom deployment
 
-For code changes, follow the [JavaScript](../javascript/README.md), [C#](../dotnet/README.md), or
-[Python](../python/README.md) guide. Use local test keys and offline tests. Keep local Functions
+For code changes, follow the [JavaScript](../javascript/README.md) guide. Use local test keys and offline tests. Keep local Functions
 hosts accessible only from the local machine; Easy Auth runs in Azure.
 
 For manual deployment:

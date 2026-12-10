@@ -50,8 +50,6 @@ try {
 
         $packageCases = @(
             @{ Id = 'javascript'; File = 'released-package.zip'; Strategy = 'ready' }
-            @{ Id = 'dotnet'; File = 'released-package.zip'; Strategy = 'ready' }
-            @{ Id = 'python'; File = 'released-package.zip'; Strategy = 'ready' }
         )
         $script:PackageRelease = [pscustomobject]@{
             tag_name = 'epp-packages-42-1-javascript'; draft = $false; prerelease = $false
@@ -74,10 +72,11 @@ try {
             }
             return $script:PackageRelease
         }
+        # Older python/dotnet releases may still exist; discovery must skip them.
+        $script:OtherLanguage = 'python'
         foreach ($repository in @('stivermr/ExternalPhoneProvider-AzureFunction', 'unit/epp-fork')) {
             foreach ($case in $packageCases) {
                 $script:PackageRelease.tag_name = "epp-packages-42-1-$($case.Id)"
-                $script:OtherLanguage = if ($case.Id -eq 'python') { 'javascript' } else { 'python' }
                 foreach ($tag in @('', $script:PackageRelease.tag_name)) {
                     $script:ExpectedReleaseUri = if ($tag) {
                         "https://api.github.com/repos/$repository/releases/tags/$tag"
@@ -102,16 +101,18 @@ try {
                 -PackageReleaseTag $script:PackageRelease.tag_name -NonInteractive:$noninteractive
             Assert ($selection.Id -ceq 'javascript' -and $selection.DisplayName -ceq 'JavaScript') 'Default to JavaScript without asking in either mode.'
         }
-        $script:PackageRelease.tag_name = 'epp-packages-42-1-dotnet'
-        $script:ExpectedReleaseUri = 'https://api.github.com/repos/unit/epp-fork/releases/tags/epp-packages-42-1-dotnet'
-        foreach ($name in @('csharp', 'CSharp', 'C#', 'dotnet', '.NET')) {
+        foreach ($name in @('JavaScript', 'Node.js')) {
             $selection = Get-EppLanguage -AssetDirectory $SetupDirectory -Language $name -SourceRepository 'unit/epp-fork' `
                 -PackageReleaseTag $script:PackageRelease.tag_name
-            Assert ($selection.Id -ceq 'dotnet' -and $selection.DisplayName -ceq 'C#') 'Expose C# while preserving the existing .NET package/runtime and legacy aliases.'
-            Assert ($selection.ReleaseTag -ceq 'epp-packages-42-1-dotnet') 'C# aliases must resolve the dotnet release.'
+            Assert ($selection.Id -ceq 'javascript') 'Accept JavaScript and Node.js names case-insensitively.'
         }
-        $script:PackageRelease.tag_name = 'epp-packages-42-1-javascript'
-        $script:ExpectedReleaseUri = 'https://api.github.com/repos/unit/epp-fork/releases/tags/epp-packages-42-1-javascript'
+        foreach ($name in @('csharp', 'C#', 'dotnet', '.NET', 'python')) {
+            $script:ReleaseCalls = 0
+            Assert-Throws {
+                Get-EppLanguage -AssetDirectory $SetupDirectory -Language $name -SourceRepository 'unit/epp-fork'
+            } 'Unsupported language.*Use javascript\.'
+            Assert ($script:ReleaseCalls -eq 0) 'Reject removed languages before requesting GitHub.'
+        }
         foreach ($invalidTag in @('epp-packages-42-1', 'epp-packages-42-1-python', 'unrelated', 'EPP-packages-42-1-javascript', "epp-packages-42-1-javascript`n")) {
             $script:ReleaseCalls = 0
             Assert-Throws {
@@ -150,7 +151,7 @@ try {
         $script:PackageRelease.assets = $validAssets
         Assert-Throws {
             Get-EppLanguage -AssetDirectory $SetupDirectory -Language unknown -SourceRepository 'unit/epp-fork'
-        } 'Use javascript, csharp, or python'
+        } 'Use javascript\.'
         foreach ($emptyLanguage in @('', ' ')) {
             Assert-Throws {
                 Get-EppLanguage -AssetDirectory $SetupDirectory -Language $emptyLanguage -SourceRepository 'unit/epp-fork'

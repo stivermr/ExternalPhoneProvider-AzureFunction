@@ -20,38 +20,21 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: '22.x'
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: '3.11'
-      - uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
-        with:
-          dotnet-version: '10.0.x'
+          node-version: '24.x'
       - name: Test JavaScript
         working-directory: javascript
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
           npm test
-      - name: Test Python
-        working-directory: python
-        run: |
-          python -m pip install -r requirements.txt pytest
-          python -m pytest tests
-      - name: Test .NET
-        run: dotnet test dotnet/tests/Epp.Otp.Tests.csproj
       - name: Build ZIPs
         shell: pwsh
         run: |
           ./package-javascript.ps1
-          ./package-dotnet.ps1
-          ./package-python.ps1
       - name: Verify existing ZIPs are never overwritten
         shell: pwsh
         run: |
           $packages = @{
             'package-javascript.ps1' = 'artifacts/javascript/released-package.zip'
-            'package-dotnet.ps1' = 'artifacts/dotnet/released-package.zip'
-            'package-python.ps1' = 'artifacts/python/released-package.zip'
           }
           foreach ($script in ($packages.Keys | Sort-Object)) {
             $archive = (Resolve-Path -LiteralPath $packages[$script]).Path
@@ -74,8 +57,6 @@ jobs:
         run: |
           $required = @{
             javascript = @('host.json', 'src/functions/SendOtp.js', 'node_modules/@azure/functions/package.json')
-            dotnet = @('host.json', 'dotnet.dll', 'functions.metadata', 'worker.config.json')
-            python = @('host.json', 'function_app.py', 'requirements.txt', 'src/jwe.py', 'src/provider.py', '.python_packages/lib/site-packages/azure/functions/__init__.py')
           }
           $module = Import-Module ./setup/support/Epp.Setup.psm1 -Force -PassThru
           foreach ($language in ($required.Keys | Sort-Object)) {
@@ -89,28 +70,12 @@ jobs:
               foreach ($file in $required[$language]) {
                 if ($file -notin $entries) { throw "Missing $file in $language/$name" }
               }
-              $privateEntries = @($entries | Where-Object { $_ -cne '.python_packages/lib/site-packages/certifi/cacert.pem' })
-              if ($privateEntries -match '(^|/)(local\.settings[^/]*|\.env[^/]*|\.git|\.venv|__pycache__)(/|$)|\.(pem|pfx|p12|key|publishsettings|pubxml)$') {
+              if ($entries -match '(^|/)(local\.settings[^/]*|\.env[^/]*|\.git)(/|$)|\.(pem|pfx|p12|key|publishsettings|pubxml)$') {
                 throw "Private files in $language/$name"
               }
             } finally { $zip.Dispose() }
             '{0}  {1}' -f (Get-FileHash $path -Algorithm SHA256).Hash.ToLowerInvariant(), $name |
               Set-Content (Join-Path $directory 'SHA256SUMS.txt') -Encoding utf8
-          }
-      - name: Verify bundled Python dependencies and application imports
-        shell: pwsh
-        run: |
-          $temporary = Join-Path ([IO.Path]::GetTempPath()) ('epp-package-check-' + [guid]::NewGuid().ToString('N'))
-          try {
-            [IO.Compression.ZipFile]::ExtractToDirectory((Resolve-Path 'artifacts/python/released-package.zip'), $temporary)
-            $env:PYTHONPATH = Join-Path $temporary '.python_packages/lib/site-packages'
-            Push-Location $temporary
-            try {
-              python -S -c "import azure.functions, azure.identity, azure.keyvault.secrets, requests, jwcrypto.jwe, function_app"
-              if ($LASTEXITCODE -ne 0) { throw 'Packaged Python dependencies or application could not be imported' }
-            } finally { Pop-Location }
-          } finally {
-            if (Test-Path -LiteralPath $temporary) { Remove-Item -LiteralPath $temporary -Recurse -Force }
           }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -118,10 +83,6 @@ jobs:
           path: |
             artifacts/javascript/released-package.zip
             artifacts/javascript/SHA256SUMS.txt
-            artifacts/dotnet/released-package.zip
-            artifacts/dotnet/SHA256SUMS.txt
-            artifacts/python/released-package.zip
-            artifacts/python/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 14
 
@@ -131,7 +92,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       matrix:
-        language: [javascript, dotnet, python]
+        language: [javascript]
     permissions:
       contents: write
     steps:

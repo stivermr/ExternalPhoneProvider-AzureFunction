@@ -2,7 +2,7 @@
 
 [Documentation](../docs/README.md) | [HTTP contract](../docs/CONTRACT.md) | [Settings](#environment-configuration)
 
-Node.js implementation for Azure Functions v4. Guided deployment uses **Node.js 22** and one
+Node.js implementation for Azure Functions v4. Guided deployment uses **Node.js 24** and one
 provider per Function App.
 
 ## Deploy the sample
@@ -12,7 +12,7 @@ Follow the [deployment guide](../docs/GETTING-STARTED.md), then complete
 
 ## Develop locally
 
-Use Node.js 22 and npm. From the `javascript` directory:
+Use Node.js 24 (22 or later is supported) and npm. From the `javascript` directory:
 
 ```powershell
 npm ci

@@ -529,7 +529,7 @@ try {
             }
             $provider = @{
                 Id = 'unit'; EndpointRegion = 'global'; AuthenticationMode = 'apiKey'
-                Languages = @('javascript', 'dotnet', 'python'); EnvironmentVariables = @{}
+                Languages = @('javascript'); EnvironmentVariables = @{}
                 Manifest = @{ deployment = @{ authentication = @{
                     keyVaultSecretName = 'unit-api-key'; identityKeyVaultSecretName = 'unit-api-id'
                 } } }
@@ -538,11 +538,11 @@ try {
             }
             $deployment = @{
                 Inputs = $inputs; Names = $names; ProviderConfiguration = $provider; Context = $context
-                AssetDirectory = $Directory; WorkingDirectory = $Directory; Package = @{ RequiresRemoteBuild = $false }; OutputDirectory = $Directory
+                AssetDirectory = $Directory; WorkingDirectory = $Directory; Package = @{}; OutputDirectory = $Directory
             }
             foreach ($action in @('Create', 'Reuse', 'Replace')) {
-                $inputs.Language = if ($action -eq 'Reuse') { 'dotnet' } else { 'javascript' }
-                $inputs.PackageFile = if ($inputs.Language -eq 'dotnet') { 'epp-dotnet.zip' } else { 'epp-javascript.zip' }
+                $inputs.Language = 'javascript'
+                $inputs.PackageFile = 'epp-javascript.zip'
                 $inputs.PackageUrl = "https://github.com/stivermr/ExternalPhoneProvider-AzureFunction/releases/download/epp-packages-1-1/$($inputs.PackageFile)"
                 Set-TestBundle $certificate
                 $script:Application.KeyCredentials = if ($action -eq 'Create') { @($signing) } else { @($first, (New-TestCredential $other $secondId), $signing) }
@@ -556,8 +556,7 @@ try {
                 $script:ReferenceError = ''; $script:Calls.Clear()
                 $result = Invoke-EppDeployment @deployment
                 Assert ($result.certificateAction -ceq $action -and $result.certificateReferenceResolved -eq $true) 'The persisted result must identify the action and resolved reference.'
-                $expectedLanguage = if ($inputs.Language -eq 'dotnet') { 'csharp' } else { 'javascript' }
-                Assert ($result.language -ceq $expectedLanguage -and $result.tenantRegionScope -ceq 'NA') 'Persist the customer-facing language identifier and detected tenant scope.'
+                Assert ($result.language -ceq 'javascript' -and $result.tenantRegionScope -ceq 'NA') 'Persist the customer-facing language identifier and detected tenant scope.'
                 Assert ($result.providerTenantId -ceq $inputs.ProviderTenantId -and
                     $null -eq $result.accessTokenScopeTenant) 'Basic-auth summaries must preserve the provider tenant without claiming an OAuth authority.'
                 Assert ($result.sourceRevision -ceq ('a' * 40) -and $result.source -ceq $inputs.SourceBaseUri -and

@@ -104,8 +104,7 @@ Review it, then run:
 2. Choose **Create a new application**. For a rerun, select the existing application or enter its client ID.
 3. Choose an Azure region. Setup detects the tenant's EU or Global provider route.
 4. Enter or confirm the provider name: **Infobip**, **Soprano**, or **Telesign**.
-5. Choose the hosting plan and resource prefix. JavaScript is the default runtime; use
-   `-Language csharp` or `-Language python` to change it.
+5. Choose the hosting plan and resource prefix. The endpoint runs on JavaScript (Node.js 24).
 6. Review [certificate handling](#encryption-certificate-selection) if the app has existing keys.
 7. Review the complete plan. Enter **Yes** or **Y** to deploy; **No**, **N**, or Enter cancels.
 
@@ -362,8 +361,6 @@ Packages come from stable [GitHub releases](https://github.com/stivermr/External
 | Runtime | Tag format |
 | --- | --- |
 | JavaScript | `epp-packages-<run>-<attempt>-javascript` |
-| C# | `epp-packages-<run>-<attempt>-dotnet` |
-| Python | `epp-packages-<run>-<attempt>-python` |
 
 Each release contains `released-package.zip` and `SHA256SUMS.txt`. Setup verifies the ZIP
 against the checksum from the same release.
@@ -419,7 +416,6 @@ Open the timestamped `deployment-*.json` in `epp-output`. Keep it in restricted 
 | `source`, `packageUrl`, `sourcePackageSha256` | Resolved setup-source URL, downloaded package URL, and verified source-package hash |
 | `policyChanged` | `false`; activate policy after endpoint validation |
 
-C# is recorded as `csharp` in the summary and uses `dotnet` package tags.
 The deployment summary confirms setup completion. Verify
 [provider authorization and delivery](../../docs/ONBOARDING.md#validate-the-deployed-endpoint)
 before activation.
