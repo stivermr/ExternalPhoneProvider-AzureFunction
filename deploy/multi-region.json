@@ -1,0 +1,16 @@
+{
+  "provider": "REPLACE-WITH-PROVIDER",
+  "endpointRegion": "global",
+  "servicePlan": "EP1",
+  "providerEnvironment": {},
+  "regions": [
+    { "prefix": "eppeus2", "location": "eastus2", "primary": true, "priority": 1, "weight": 1000 },
+    { "prefix": "eppcus", "location": "centralus", "priority": 1, "weight": 1000 }
+  ],
+  "frontDoor": {
+    "resourceGroup": "epp-frontdoor-rg",
+    "location": "eastus2",
+    "profileName": "epp-multiregion-fd",
+    "endpointName": "epp-multiregion"
+  }
+}

@@ -54,6 +54,12 @@ jobs:
       - name: Test service plans without Azure access
         shell: pwsh
         run: ./setup/tests/ServicePlans.Tests.ps1 -TemplatePath (Join-Path $env:RUNNER_TEMP 'epp-main.json')
+      - name: Compile multi-region Bicep and test deployment helpers without Azure access
+        shell: pwsh
+        run: |
+          az bicep build --file (Join-Path $env:GITHUB_WORKSPACE 'deploy/infra/main.bicep') --outfile (Join-Path $env:RUNNER_TEMP 'epp-multiregion.json')
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          ./deploy/tests/MultiRegion.Tests.ps1 -TemplatePath (Join-Path $env:RUNNER_TEMP 'epp-multiregion.json')
 
   javascript:
     name: JavaScript (Node.js)

@@ -305,7 +305,10 @@ try {
                 $inner.outputs.outboundPrincipalId.value.EndsWith(", '')]")) 'API-key output must not reference an absent OAuth identity.'
             Assert ($site -is [Collections.IDictionary]) 'Function App properties must remain a literal object so serverFarmId is visible during provider preflight.'
             Assert ($site.serverFarmId -ceq "[resourceId('Microsoft.Web/serverfarms', parameters('resourceNames').hostingPlan)]") 'The hosting-plan ID must be explicit without a runtime reference.'
-            Assert ($site.httpsOnly -eq $true -and $site.publicNetworkAccess -ceq 'Disabled') 'The Function must retain HTTPS-only access and initially disabled public ingress.'
+            Assert ($site.httpsOnly -eq $true -and $site.publicNetworkAccess -ceq "[if(variables('behindFrontDoor'), 'Enabled', 'Disabled')]") 'The Function must retain HTTPS-only access and initially disabled public ingress outside Front Door.'
+            $module = $template.resources | Where-Object type -eq 'Microsoft.Resources/deployments'
+            Assert (-not $module.properties.parameters.Contains('frontDoorId') -and $inner.parameters.frontDoorId.defaultValue -ceq '') 'Guided setup must not place the Function behind Front Door.'
+            Assert ($inner.parameters.authExcludedPaths.defaultValue.Count -eq 0 -and $inner.parameters.additionalAudiences.defaultValue.Count -eq 0) 'Guided setup keeps one audience and no unauthenticated paths.'
             Assert ($site.keyVaultReferenceIdentity -ceq 'SystemAssigned') 'Certificate references must use the Function system identity, not the outbound identity.'
             Assert ($site.siteConfig.Contains("'linuxFxVersion', variables('runtime').stack")) 'Premium must use the selected runtime stack.'
             $functionAppConfig = $site.functionAppConfig

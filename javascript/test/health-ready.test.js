@@ -33,6 +33,7 @@ try {
 
 const envKeys = [
     'EPP_DECRYPTION_KEY_PEM',
+    'EPP_DECRYPTION_KEY_PEM_NEXT',
     'EPP_PROVIDER_NAME',
     'EPP_PROVIDER_SMS_ENDPOINT',
     'EPP_PROVIDER_VOICE_ENDPOINT',
@@ -119,5 +120,20 @@ test('GET and HEAD return generic 503 when decryption key is missing or unusable
         assert.equal(headResult.body, undefined);
         assert.equal(headResult.jsonBody, undefined);
     }
+    assert.equal(fetchMock.mock.callCount(), 0);
+});
+
+test('readiness requires every configured key, including a staged NEXT key, to be usable', async () => {
+    const pem = privateKey.export({ type: 'pkcs8', format: 'pem' });
+
+    delete process.env.EPP_DECRYPTION_KEY_PEM;
+    process.env.EPP_DECRYPTION_KEY_PEM_NEXT = pem;
+    assert.equal((await registeredOptions.handler({ method: 'HEAD' })).status, 200);
+
+    process.env.EPP_DECRYPTION_KEY_PEM = pem;
+    assert.equal((await registeredOptions.handler({ method: 'HEAD' })).status, 200);
+
+    process.env.EPP_DECRYPTION_KEY_PEM_NEXT = 'not-a-pem-or-valid-key';
+    assert.equal((await registeredOptions.handler({ method: 'HEAD' })).status, 503);
     assert.equal(fetchMock.mock.callCount(), 0);
 });

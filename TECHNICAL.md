@@ -83,7 +83,12 @@ to the JOSE library, and authentication is checked before plaintext is used.
 `EPP_DECRYPTION_KEY_PEM` accepts a private-key PEM or a PEM certificate bundle containing the
 private key, as text or base64. In Azure, use a versioned Key Vault secret reference.
 `EPP_ENCRYPTION_KEY_ID` is an optional advisory check: a mismatch logs
-`encryption_key_id_mismatch`. Decryption uses the configured private key.
+`encryption_key_id_mismatch`.
+
+During certificate rotation, `EPP_DECRYPTION_KEY_PEM_NEXT` and `EPP_ENCRYPTION_KEY_ID_NEXT` stage
+the new key. The handler tries the key whose ID matches the JWE `kid` first, then the other
+configured key, so requests encrypted with either certificate decrypt. Readiness requires every
+configured key to load.
 
 ### Request validation and runtime differences
 
@@ -133,6 +138,7 @@ Guided setup supplies these values. For local or manual deployment, start with
 | `FUNCTIONS_WORKER_RUNTIME` | `node` for local hosting and EP1. FC1 uses `functionAppConfig.runtime`. |
 | `EPP_DECRYPTION_KEY_PEM` | Local test PEM/base64 PEM, or a versioned Key Vault reference in Azure |
 | `EPP_ENCRYPTION_KEY_ID` | Optional expected JWE key ID for the advisory check |
+| `EPP_DECRYPTION_KEY_PEM_NEXT`, `EPP_ENCRYPTION_KEY_ID_NEXT` | Optional staged key and key ID used during certificate rotation |
 | `EPP_PROVIDER_NAME` | Registered adapter ID: bundled `infobip`, `soprano`, `telesign`, or a provider-fork adapter |
 | `EPP_PROVIDER_AUTH_MODE` | `oauth` or `apiKey`, matching the adapter |
 | `EPP_PROVIDER_SMS_ENDPOINT` | Complete HTTPS SMS URL from the selected provider profile |

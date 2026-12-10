@@ -11,6 +11,17 @@ param language string
 @allowed(['FC1', 'EP1'])
 param servicePlan string = 'EP1'
 
+// Multi-region (Front Door) options. Defaults keep the single-region setup behavior.
+@description('Front Door profile ID (X-Azure-FDID). When set, only that profile can reach the Function and ingress stays enabled.')
+param frontDoorId string = ''
+@description('Audiences accepted by Easy Auth in addition to the regional audience.')
+param additionalAudiences array = []
+@description('Paths Easy Auth serves without authentication, such as the readiness probe.')
+param authExcludedPaths array = []
+@description('Existing EPP_DECRYPTION_KEY_PEM(_NEXT) and EPP_ENCRYPTION_KEY_ID(_NEXT) values to keep across redeployments.')
+param encryptionSettings object = {}
+
+var behindFrontDoor = !empty(frontDoorId)
 var isFlexConsumption = servicePlan == 'FC1'
 var usesOAuth = providerSettings.EPP_PROVIDER_AUTH_MODE == 'oauth'
 
@@ -156,12 +167,28 @@ resource functionApp 'Microsoft.Web/sites@2024-04-01' = {
     serverFarmId: plan.id
     httpsOnly: true
     keyVaultReferenceIdentity: 'SystemAssigned'
-    // The script verifies Easy Auth before opening ingress for publication.
-    publicNetworkAccess: 'Disabled'
+    // Setup verifies Easy Auth before opening ingress for publication. Behind Front Door, the
+    // access restrictions below admit only the configured profile, so ingress stays enabled.
+    publicNetworkAccess: behindFrontDoor ? 'Enabled' : 'Disabled'
     siteConfig: union({
       http20Enabled: true
       minTlsVersion: '1.2'
-    }, isFlexConsumption ? {} : {
+    }, behindFrontDoor ? {
+      ipSecurityRestrictionsDefaultAction: 'Deny'
+      ipSecurityRestrictions: [
+        {
+          name: 'AllowFrontDoorProfile'
+          action: 'Allow'
+          priority: 100
+          tag: 'ServiceTag'
+          ipAddress: 'AzureFrontDoor.Backend'
+          headers: {
+            'x-azure-fdid': [frontDoorId]
+          }
+        }
+      ]
+      scmIpSecurityRestrictionsUseMain: false
+    } : {}, isFlexConsumption ? {} : {
       alwaysOn: true
       minimumElasticInstanceCount: 1
       ftpsState: 'Disabled'
@@ -211,7 +238,7 @@ resource appSettings 'Microsoft.Web/sites/config@2024-04-01' = {
   }, usesOAuth ? {
     EPP_OUTBOUND_CLIENT_ID: applicationId
     EPP_OUTBOUND_MI_CLIENT_ID: outboundIdentity!.properties.clientId
-  } : {}, isFlexConsumption ? {} : {
+  } : {}, encryptionSettings, isFlexConsumption ? {} : {
     FUNCTIONS_EXTENSION_VERSION: '~4'
     FUNCTIONS_WORKER_RUNTIME: runtime.worker
     WEBSITE_RUN_FROM_PACKAGE: '${storage.properties.primaryEndpoints.blob}${packages.name}/${packageBlobName}'
@@ -231,7 +258,7 @@ resource authentication 'Microsoft.Web/sites/config@2024-04-01' = {
     globalValidation: {
       requireAuthentication: true
       unauthenticatedClientAction: 'Return401'
-      excludedPaths: []
+      excludedPaths: authExcludedPaths
     }
     httpSettings: {
       requireHttps: true
@@ -244,7 +271,7 @@ resource authentication 'Microsoft.Web/sites/config@2024-04-01' = {
           openIdIssuer: issuer
         }
         validation: {
-          allowedAudiences: [audience]
+          allowedAudiences: union([audience], additionalAudiences)
           defaultAuthorizationPolicy: {
             allowedApplications: [callerApplicationId]
           }
@@ -365,4 +392,5 @@ output keyVaultName string = vault.name
 output outboundPrincipalId string = usesOAuth ? outboundIdentity!.properties.principalId : ''
 output endpointUrl string = 'https://${functionApp.properties.defaultHostName}/api/SendOtp'
 output identifierUri string = identifierUri
+output defaultHostName string = functionApp.properties.defaultHostName
 output packageContainerUrl string = '${storage.properties.primaryEndpoints.blob}${packages.name}/'

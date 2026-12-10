@@ -101,7 +101,7 @@ app.http('SendOtp', {
             try {
                 decrypted = await decryptDeliveryContext(
                     payload.encryptedDeliveryContext,
-                    config.decryptionKeyPem,
+                    config.decryptionKeys,
                 );
             } catch {
                 fail('decryption', 'decryption_failed', 400);
@@ -109,7 +109,8 @@ app.http('SendOtp', {
             }
             emit(logContext, 'delivery_context_decrypted');
 
-            if (config.expectedKeyId && config.expectedKeyId !== decrypted.keyId) {
+            const configuredKeyIds = config.decryptionKeys.map((key) => key.keyId).filter(Boolean);
+            if (configuredKeyIds.length && !configuredKeyIds.includes(decrypted.keyId)) {
                 emit(logContext, 'encryption_key_id_mismatch', {}, 'warn');
             }
             if (!decrypted.delivery?.isComplete) {

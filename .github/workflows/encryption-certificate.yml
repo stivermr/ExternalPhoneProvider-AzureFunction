@@ -1,0 +1,54 @@
+name: Manage encryption certificate
+
+# import:   copy an already-registered certificate into every regional Key Vault and Function.
+# rotate:   issue a new certificate, copy it to every vault, stage it, then register it on the app.
+# finalize: after in-flight requests drain, make the rotated certificate the current key everywhere.
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: Certificate action
+        required: true
+        type: choice
+        options: [import, rotate, finalize]
+      source_key_vault:
+        description: 'import only: Key Vault that holds the registered certificate'
+        required: false
+        type: string
+      source_certificate:
+        description: 'import only: certificate name in that vault'
+        required: false
+        type: string
+        default: phone-provider-encryption
+
+permissions:
+  contents: read
+
+concurrency:
+  group: epp-production
+  cancel-in-progress: false
+
+jobs:
+  certificate:
+    runs-on: ubuntu-latest
+    environment: production
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AZURE_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      AZURE_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      AZURE_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      EPP_APPLICATION_ID: ${{ vars.EPP_APPLICATION_ID }}
+      ACTION: ${{ inputs.action }}
+      SOURCE_KEY_VAULT: ${{ inputs.source_key_vault }}
+      SOURCE_CERTIFICATE: ${{ inputs.source_certificate }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Update certificate
+        shell: pwsh
+        run: |
+          $arguments = @{ Action = $env:ACTION }
+          if ($env:SOURCE_KEY_VAULT) { $arguments.SourceKeyVault = $env:SOURCE_KEY_VAULT }
+          if ($env:SOURCE_CERTIFICATE) { $arguments.SourceCertificate = $env:SOURCE_CERTIFICATE }
+          ./deploy/Update-EppEncryptionCertificate.ps1 @arguments
