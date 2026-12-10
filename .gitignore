@@ -2,7 +2,7 @@
 node_modules/
 
 # Local helper scripts
-scripts/
+/scripts/
 
 # Local secrets (keep the shared sample)
 local.settings*.json
