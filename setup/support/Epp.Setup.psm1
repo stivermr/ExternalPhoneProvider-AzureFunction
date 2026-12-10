@@ -327,10 +327,10 @@ function ConvertTo-EppProviderSettings {
     }
 
     $environmentVariables = Get-EppEnvironmentDefinitions -Deployment $deployment -Id $Id
-    $languages = @('javascript', 'dotnet', 'python')
+    $languages = @('javascript')
     if ($deployment.Contains('languages')) { $languages = $deployment['languages'] }
     if ($languages -isnot [array] -or -not $languages.Count -or
-        @($languages | Where-Object { $_ -cnotin @('javascript', 'dotnet', 'python') }).Count) {
+        @($languages | Where-Object { $_ -cnotin @('javascript') }).Count) {
         $issues.Add('deployment.languages must be an array of supported runtimes')
     }
     $regions = @('global', 'eu')
@@ -2590,58 +2590,6 @@ function Set-EppPublicAccess {
         --subscription $SubscriptionId --output none | Out-Null
 }
 
-function Set-EppPackageSettings {
-    param([string] $SiteId, [string] $SubscriptionId, [string] $PackageUrl, [string] $Directory)
-
-    $current = Invoke-EppAz rest --method post `
-        --url "https://management.azure.com$SiteId/config/appsettings/list?api-version=2024-04-01" `
-        --subscription $SubscriptionId --output json | ConvertFrom-Json -AsHashtable
-    if ($current['properties'] -isnot [Collections.IDictionary]) { throw 'Could not read existing Function App settings.' }
-    $settings = $current['properties']
-    $settings['WEBSITE_RUN_FROM_PACKAGE'] = $PackageUrl
-    $settings['WEBSITE_RUN_FROM_PACKAGE_BLOB_MI_RESOURCE_ID'] = 'SystemAssigned'
-    $settings['SCM_DO_BUILD_DURING_DEPLOYMENT'] = 'false'
-    $settings['ENABLE_ORYX_BUILD'] = 'false'
-    $settings.Remove('SCM_RUN_FROM_PACKAGE')
-    $path = Join-Path $Directory 'runtime-appsettings.json'
-    try {
-        @{ properties = $settings } | ConvertTo-Json -Depth 10 | Set-Content -LiteralPath $path -Encoding utf8NoBOM
-        Invoke-EppAz rest --method put --url "https://management.azure.com$SiteId/config/appsettings?api-version=2024-04-01" `
-            --body "@$path" --headers 'Content-Type=application/json' --subscription $SubscriptionId --output none | Out-Null
-    }
-    finally { if (Test-Path -LiteralPath $path) { Remove-Item -LiteralPath $path -Force } }
-}
-
-function Build-EppPythonPackage {
-    param([hashtable] $Inputs, [Collections.IDictionary] $Names, [string] $SiteId, [string] $SourcePath, [string] $Directory)
-
-    Invoke-EppAz -Activity 'Preparing the Python deployment package in Azure' `
-        functionapp deployment source config-zip --resource-group $Names.resourceGroup --name $Names.functionApp `
-        --subscription $Inputs.SubscriptionId --src $SourcePath --build-remote true --timeout 1800 --output none | Out-Null
-    $site = Invoke-EppAz rest --method get --url "https://management.azure.com$SiteId`?api-version=2024-04-01" `
-        --subscription $Inputs.SubscriptionId --output json | ConvertFrom-Json -AsHashtable
-    $hosts = @($site['properties']['enabledHostNames'] | Where-Object { $_ -match '^[a-zA-Z0-9-]+\.scm\.(?:[a-zA-Z0-9-]+\.)?azurewebsites\.net$' })
-    if ($hosts.Count -ne 1) { throw 'Azure did not return exactly one public-cloud SCM hostname for the Function App.' }
-    $token = $null
-    $secureToken = $null
-    $path = Join-Path $Directory 'python-ready.zip'
-    try {
-        $token = Invoke-EppAz account get-access-token --subscription $Inputs.SubscriptionId `
-            --resource 'https://management.azure.com/' --query accessToken --output tsv
-        if ([string]::IsNullOrWhiteSpace($token)) { throw 'Azure CLI did not return an SCM access token.' }
-        $secureToken = ConvertTo-SecureString $token -AsPlainText -Force
-        Invoke-WebRequest -Uri "https://$($hosts[0])/api/zip/site/wwwroot/" -Authentication Bearer -Token $secureToken `
-            -OutFile $path -TimeoutSec 300 -MaximumRedirection 0
-    }
-    finally {
-        $token = $null
-        if ($secureToken) { $secureToken.Dispose() }
-    }
-    # The source ZIP must never become the persistent run-from-package artifact.
-    Assert-EppArchive -Path $path -Language python -Kind ready
-    return $path
-}
-
 function Sync-EppFunctionTriggers {
     param([string] $SiteId, [string] $SubscriptionId)
 
@@ -2735,7 +2683,6 @@ function Invoke-EppDeployment {
         providerSettings = @{ value = $settings }
         packageBlobName = @{ value = "$($Inputs.PackageSha256).zip" }
         language = @{ value = $Inputs.Language }
-        remoteBuild = @{ value = [bool]$Package.RequiresRemoteBuild }
         servicePlan = @{ value = $Inputs.ServicePlan }
     }
     $parameterPath = Join-Path $WorkingDirectory 'deployment.parameters.json'
@@ -2796,7 +2743,7 @@ function Invoke-EppDeployment {
             providerSmsEndpoint = $ProviderConfiguration.Settings.EPP_PROVIDER_SMS_ENDPOINT
             providerVoiceEndpoint = $ProviderConfiguration.Settings.EPP_PROVIDER_VOICE_ENDPOINT
             resourcePrefix = $Inputs.ResourcePrefix; resources = $Names
-            language = $(if ($Inputs.Language -eq 'dotnet') { 'csharp' } else { $Inputs.Language }); servicePlan = $Inputs.ServicePlan
+            language = $Inputs.Language; servicePlan = $Inputs.ServicePlan
             endpointUrl = $outputs.endpointUrl.value; identifierUri = $outputs.identifierUri.value
             encryptionKeyId = $keyId; certificateThumbprint = $certificate.Thumbprint
             certificateId = $issued.CertificateId; certificateSecretId = $issued.SecretId
@@ -2843,42 +2790,19 @@ function Publish-EppFunction {
         if ($Inputs.ServicePlan -eq 'FC1') {
             $ingressOpened = $true
             Set-EppPublicAccess -SiteId $SiteId -SubscriptionId $Inputs.SubscriptionId -Access Enabled
-            if ($Package.RequiresRemoteBuild) {
-                Write-Host 'Azure installs Python dependencies and prepares the Function deployment package. No local Python installation is required.'
-            }
-            $remoteBuild = ([bool]$Package.RequiresRemoteBuild).ToString().ToLowerInvariant()
             Invoke-EppAz -Activity 'Deploying the Azure Function' `
                 functionapp deployment source config-zip --resource-group $Names.resourceGroup --name $Names.functionApp `
-                --subscription $Inputs.SubscriptionId --src $Package.Path --build-remote $remoteBuild --timeout 1800 --output none | Out-Null
-            # One Deploy builds and stores Python output in Azure; its bytes are not downloaded or hashed locally.
-            if ($Package.RequiresRemoteBuild) { $deployedHash = $null }
+                --subscription $Inputs.SubscriptionId --src $Package.Path --build-remote false --timeout 1800 --output none | Out-Null
         }
         else {
-            $packagePath = $Package.Path
-            if ($Package.RequiresRemoteBuild) {
-                $ingressOpened = $true
-                Set-EppPublicAccess -SiteId $SiteId -SubscriptionId $Inputs.SubscriptionId -Access Enabled
-                $packagePath = Build-EppPythonPackage -Inputs $Inputs -Names $Names -SiteId $SiteId -SourcePath $Package.Path -Directory $Directory
-                $deployedHash = (Get-FileHash -LiteralPath $packagePath -Algorithm SHA256).Hash.ToLowerInvariant()
-            }
             Invoke-EppDataOperation {
                 Invoke-EppAz -Activity 'Publishing the Azure Function package' `
                     storage blob upload --account-name $Names.storageAccount --container-name packages `
-                    --name "$deployedHash.zip" --file $packagePath --auth-mode login --overwrite true `
+                    --name "$deployedHash.zip" --file $Package.Path --auth-mode login --overwrite true `
                     --subscription $Inputs.SubscriptionId --output none
             } | Out-Null
-            if ($Package.RequiresRemoteBuild) {
-                if ($Outputs.packageContainerUrl.value -cne "https://$($Names.storageAccount).blob.core.windows.net/packages/") {
-                    throw 'Azure returned an unexpected package storage URL. The app will not mount it.'
-                }
-                $packageUrl = "$($Outputs.packageContainerUrl.value)$deployedHash.zip"
-                Assert-EppHttpsUrl $packageUrl
-                Set-EppPackageSettings -SiteId $SiteId -SubscriptionId $Inputs.SubscriptionId -PackageUrl $packageUrl -Directory $Directory
-            }
-            if (-not $ingressOpened) {
-                $ingressOpened = $true
-                Set-EppPublicAccess -SiteId $SiteId -SubscriptionId $Inputs.SubscriptionId -Access Enabled
-            }
+            $ingressOpened = $true
+            Set-EppPublicAccess -SiteId $SiteId -SubscriptionId $Inputs.SubscriptionId -Access Enabled
             Invoke-EppAz -Activity 'Starting the Azure Function' functionapp restart --resource-group $Names.resourceGroup --name $Names.functionApp `
                 --subscription $Inputs.SubscriptionId --output none | Out-Null
             Sync-EppFunctionTriggers -SiteId $SiteId -SubscriptionId $Inputs.SubscriptionId
@@ -2944,8 +2868,7 @@ function Invoke-EppSetup {
         Optional eu/global provider route assertion. Setup detects the tenant replication scope
         and rejects a conflicting value. Omit to use the detected route.
     .PARAMETER Language
-        JavaScript by default, without a prompt. Use csharp or python to select another language.
-        The legacy dotnet value remains supported for C#.
+        JavaScript (Node.js). The only supported value; retained for compatibility.
     .PARAMETER ResourcePrefix
         Interactive resource-name prefix, defaulting to epp on Enter. Required noninteractively.
     .PARAMETER PackageReleaseTag
@@ -3084,7 +3007,6 @@ function Invoke-EppSetup {
         $inputs.ProviderTenantId = $providerConfiguration.TenantId
         $inputs.AccessTokenScopeTenant = $providerConfiguration.AccessTokenScopeTenant
         $runtime = switch ($Language.ToLowerInvariant()) {
-            { $_ -in @('csharp', 'c#', 'dotnet', '.net') } { 'dotnet'; break }
             'node.js' { 'javascript'; break }
             default { $Language.ToLowerInvariant() }
         }

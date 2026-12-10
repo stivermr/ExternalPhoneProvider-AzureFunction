@@ -13,8 +13,6 @@ handler and writes application logs. Check both layers when investigating missin
 | Runtime | Checked-in configuration | Check after deployment |
 | --- | --- | --- |
 | [JavaScript](../javascript/host.json) | Host Application Insights collection; requests excluded from sampling | JSON service events in traces and the available dependency coverage |
-| [C#](../dotnet/host.json) | Host OpenTelemetry mode; application events use `ILogger` | Worker-log collection, scope fields, dependencies, and exceptions |
-| [Python](../python/host.json) | Host Application Insights collection; requests excluded from sampling | Application traces and which structured logging properties are preserved |
 
 Collection depends on runtime configuration, exporters, filters, and sampling.
 Verify the [deployed log format](MONITORING.md#runtime-log-formats) before creating event-based alerts.

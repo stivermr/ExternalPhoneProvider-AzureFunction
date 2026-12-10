@@ -4,8 +4,8 @@ This external phone provider (EPP) sample connects Microsoft Entra ID to a phone
 SMS and voice one-time passwords (OTPs). It includes **Infobip, Soprano, and Telesign** adapters
 that use **OAuth through managed identity federation**.
 
-Guided setup deploys one regional endpoint with one provider. Choose JavaScript, C#, or Python;
-JavaScript is the default.
+Guided setup deploys one regional endpoint with one provider. The endpoint runs on
+JavaScript (Node.js 24).
 
 ## Quick start
 
@@ -62,7 +62,7 @@ Follow the **[deployment guide](docs/GETTING-STARTED.md)**:
 | Resolve a problem | [Troubleshooting](setup/docs/Troubleshooting.md) |
 | Monitor requests and failures | [Monitoring](docs/MONITORING.md) |
 | Review the request and response | [Send OTP API](docs/CONTRACT.md) |
-| Develop or extend the sample | [JavaScript](javascript/README.md), [C#](dotnet/README.md), [Python](python/README.md), or [Telephony provider guide (BYOT)](docs/Telephony%20provider%20guide-%20Bring%20Your%20Own%20Telephony%20%28BYOT%29.md) |
+| Develop or extend the sample | [JavaScript](javascript/README.md) or [Telephony provider guide (BYOT)](docs/Telephony%20provider%20guide-%20Bring%20Your%20Own%20Telephony%20%28BYOT%29.md) |
 
 See the [documentation index](docs/README.md) for all guides.
 

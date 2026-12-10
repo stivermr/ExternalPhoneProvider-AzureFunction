@@ -10,9 +10,8 @@ param callerApplicationId string
 param deployerObjectId string
 param providerSettings object
 param packageBlobName string
-@allowed(['javascript', 'dotnet', 'python'])
-param language string
-param remoteBuild bool
+@allowed(['javascript'])
+param language string = 'javascript'
 @allowed(['FC1', 'EP1'])
 param servicePlan string = 'EP1'
 
@@ -44,7 +43,6 @@ module endpoint 'resources.bicep' = {
     providerSettings: providerSettings
     packageBlobName: packageBlobName
     language: language
-    remoteBuild: remoteBuild
     servicePlan: servicePlan
   }
 }

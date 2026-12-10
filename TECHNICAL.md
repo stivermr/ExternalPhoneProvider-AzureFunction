@@ -8,9 +8,7 @@ This reference describes the shipped runtimes, packages, settings, and provider 
 
 | Runtime | Azure target | Guide |
 | --- | --- | --- |
-| JavaScript | Node.js 22, Functions v4 | [JavaScript](javascript/README.md) |
-| C# | .NET 10 isolated worker, Functions v4 | [C#](dotnet/README.md) |
-| Python | Python 3.11, Functions v4 | [Python](python/README.md) |
+| JavaScript | Node.js 24, Functions v4 | [JavaScript](javascript/README.md) |
 
 Guided setup uses one runtime and one provider per Function App. Each deployment supports SMS and voice.
 
@@ -37,37 +35,31 @@ reference. See [setup details](setup/docs/README.md).
 ## Download a Function ZIP
 
 Guided setup downloads and publishes the package automatically.
-For manual deployment, select a stable language release from
+For manual deployment, select a stable release from
 [GitHub Releases](https://github.com/Azure-Samples/ExternalPhoneProvider-AzureFunction-Sample/releases):
 
 | Runtime | Release tag | Package contents |
 | --- | --- | --- |
 | JavaScript | `epp-packages-<run>-<attempt>-javascript` | Application and production dependencies |
-| C# | `epp-packages-<run>-<attempt>-dotnet` | Framework-dependent .NET 10 Linux x64 output, Function metadata, and extensions |
-| Python | `epp-packages-<run>-<attempt>-python` | Application and Linux x64 dependencies in `.python_packages/lib/site-packages` |
 
-Every language release contains `released-package.zip` and `SHA256SUMS.txt`.
+Every release contains `released-package.zip` and `SHA256SUMS.txt`.
 Verify the ZIP against the checksum from that same release, then deploy it with the matching
 runtime, [settings](#configure-environment-variables), and
 [Easy Auth configuration](docs/ONBOARDING.md#manual-deployment-trust-checklist).
 
-Successful package builds on `main` publish one release per language.
+Successful package builds on `main` publish one release.
 Pull request builds publish workflow artifacts. Each archive contains `host.json` at its root.
 
 ## Build ZIPs locally
 
-Run the selected script from the repository root:
+Run the script from the repository root:
 
 | Runtime | Prerequisites | Command | Output |
 | --- | --- | --- | --- |
-| JavaScript | PowerShell 7+, Node.js 20 or 22, npm | `.\package-javascript.ps1` | `artifacts/javascript/released-package.zip` |
-| C# | PowerShell 7+, .NET 10 SDK | `.\package-dotnet.ps1` | `artifacts/dotnet/released-package.zip` |
-| Python | Linux x64, PowerShell 7+, Python 3.11, pip | `.\package-python.ps1` | `artifacts/python/released-package.zip` |
+| JavaScript | PowerShell 7+, Node.js 22 or later (24 recommended), npm | `.\package-javascript.ps1` | `artifacts/javascript/released-package.zip` |
 
-The scripts need access to the corresponding package registry.
-JavaScript installs production dependencies from its lockfile in a temporary directory.
-C# publishes for `linux-x64` with `--self-contained false -p:UseAppHost=false`.
-Python bundles binary wheels for `manylinux2014_x86_64`; build it on Linux with Python 3.11.
+The script needs access to the npm registry. It installs production dependencies from the
+lockfile in a temporary directory.
 
 Existing archives are protected from overwrite. Specify a new output path for another build:
 
@@ -105,10 +97,10 @@ fields it uses. Risk data is excluded from logs and responses.
 
 | Behavior | Runtime detail |
 | --- | --- |
-| JSON parsing | JavaScript and Python parse in the handler. C# binds `EntraSendOtpPayload` before the handler, so binding failures can have a host-generated response. |
-| Channel and mode | Use the documented numbers or names. C# also accepts numeric strings. |
-| `ttlSeconds` | Use a positive JSON integer. JavaScript normalizes numeric forms such as `60.0`; Python and C# reject them. C# treats `null` as omitted. |
-| Trace identifiers | JavaScript preserves request/header correlation values for dispatch. Python and C# sanitize them. Application logs use allowlisted identifiers. |
+| JSON parsing | The handler parses the request body. |
+| Channel and mode | Use the documented numbers or names. |
+| `ttlSeconds` | Use a positive JSON integer. Numeric forms such as `60.0` are normalized. |
+| Trace identifiers | Request/header correlation values are preserved for dispatch. Application logs use allowlisted identifiers. |
 
 Request identifiers support tracing. Check uncertain send outcomes before retrying.
 
@@ -138,7 +130,7 @@ Guided setup supplies these values. For local or manual deployment, start with
 | Setting | Purpose |
 | --- | --- |
 | `AzureWebJobsStorage` | Local host storage. The sample value `UseDevelopmentStorage=true` requires Azurite. In Azure, setup configures identity-based storage. |
-| `FUNCTIONS_WORKER_RUNTIME` | `node`, `python`, or `dotnet-isolated` for local hosting and EP1. FC1 uses `functionAppConfig.runtime`. |
+| `FUNCTIONS_WORKER_RUNTIME` | `node` for local hosting and EP1. FC1 uses `functionAppConfig.runtime`. |
 | `EPP_DECRYPTION_KEY_PEM` | Local test PEM/base64 PEM, or a versioned Key Vault reference in Azure |
 | `EPP_ENCRYPTION_KEY_ID` | Optional expected JWE key ID for the advisory check |
 | `EPP_PROVIDER_NAME` | Registered adapter ID: bundled `infobip`, `soprano`, `telesign`, or a provider-fork adapter |

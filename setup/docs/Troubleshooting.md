@@ -177,24 +177,13 @@ registration and Function-reference update.
 ### Download or checksum failure
 
 Check access to the selected stable
-[language release](https://github.com/stivermr/ExternalPhoneProvider-AzureFunction/releases).
-The tag suffix must match `javascript`, `dotnet`, or `python`. Use `released-package.zip` and
+[release](https://github.com/stivermr/ExternalPhoneProvider-AzureFunction/releases).
+The tag suffix must be `javascript`. Older `dotnet` and `python` releases are no longer
+supported by setup. Use `released-package.zip` and
 `SHA256SUMS.txt` from that same release.
 
 Keep checksum verification enabled. Align the launcher and
 [source/package versions](README.md#source-versioning).
-
-### C# package fails to load
-
-Use the `-dotnet` release with a **.NET 10 isolated** Function App.
-The ZIP includes framework-dependent Linux x64 output, Function metadata, and extension assemblies.
-For custom builds, use [package-dotnet.ps1](../../package-dotnet.ps1).
-
-### Python dependencies or startup fail
-
-Use the `-python` release with **Python 3.11**. Its dependencies are under
-`.python_packages/lib/site-packages`. Build custom packages on Linux x64 with
-[package-python.ps1](../../package-python.ps1).
 
 ### Publication completes but the Function is unavailable
 

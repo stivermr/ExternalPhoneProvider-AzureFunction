@@ -12,7 +12,7 @@ review failures and latency, and create alerts.
 | Confirm data is arriving | [Open the resources](#open-the-monitoring-resources) |
 | Review requests, failures, and latency | [Function requests](#function-requests) |
 | Review evaluation and provider outcomes | [Application events](#application-events) |
-| Find Python or .NET log fields | [Runtime log formats](#runtime-log-formats) |
+| Find log fields | [Log format](#runtime-log-formats) |
 | Monitor several deployments | [Multiple deployments](#multiple-deployments) |
 | Create notifications | [Alerts](#alerts) |
 | Diagnose missing data | [Collection and data quality](#collection-and-data-quality) |
@@ -124,7 +124,7 @@ request before the Function runs, so some `401` or `403` responses may not creat
 ## Application events
 
 The JavaScript runtime writes JSON service events to `AppTraces.Message`. Confirm the format in
-your deployment before using these queries. Python and .NET use different formats.
+your deployment before using these queries.
 
 <a id="separate-evaluated-accepted-and-failed-completions"></a>
 ### Evaluation and delivery outcomes
@@ -171,18 +171,16 @@ Credential acquisition failures have `failureStage=provider_credentials` and
 `failureReason=credential_unavailable` on the failing request.
 Validate provider authorization separately through a controlled live test.
 
-The preceding `provider_credential_resolution_failed` event includes a safe `aadstsCode`
-(`AadstsCode` in .NET). See [credential diagnostics](LOGGING.md#credential-diagnostics).
+The preceding `provider_credential_resolution_failed` event includes a safe `aadstsCode`.
+See [credential diagnostics](LOGGING.md#credential-diagnostics).
 Do not count it and `request_failed` as two failed requests or enable raw SDK/body logging.
 
 <a id="runtime-specific-log-discovery"></a>
-## Runtime log formats
+<a id="runtime-log-formats"></a>
+## Log format
 
-| Runtime | Completion event | What to verify |
-| --- | --- | --- |
-| JavaScript | JSON `request_completed` service event | Parse `Message` and use camelCase fields such as `httpStatus` and `result`. |
-| Python | Message `OTP request completed` with logging extras | Check whether `event_name`, `result`, and `httpStatus` appear in `Properties`. |
-| .NET | Event `request_completed` (1401), message starts with `Request completed: HTTP` | Check whether `Result`, `HttpStatus`, `ElapsedMs`, and request scope fields appear in `Properties`. |
+The completion event is the JSON `request_completed` service event. Parse `Message` and use
+camelCase fields such as `httpStatus` and `result`.
 
 Discover property names without returning message bodies:
 

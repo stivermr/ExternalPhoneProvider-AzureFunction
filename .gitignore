@@ -4,12 +4,6 @@ node_modules/
 # Local helper scripts
 scripts/
 
-# Python
-.venv/
-venv/
-*.pyc
-.pytest_cache/
-
 # Local secrets (keep the shared sample)
 local.settings*.json
 !local.settings.sample.json
@@ -28,28 +22,11 @@ local.settings*.json
 *.pubxml.user
 
 # Azure Functions build/runtime
-[Bb]in/
-[Oo]bj/
 publish/
 artifacts/
 .azure/
-.python_packages/
-__pycache__/
 coverage/
 [Tt]est[Rr]esults*/
-
-# .NET developer output
-[Dd]ebug*/
-[Rr]elease*/
-*.nupkg
-*.snupkg
-*.suo
-*.user
-*.userprefs
-*.userosscache
-*.sln.docstates
-_ReSharper*/
-*.DotSettings.user
 
 # Logs
 *.log

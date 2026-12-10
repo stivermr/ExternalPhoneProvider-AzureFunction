@@ -152,7 +152,7 @@ try {
         function script:Get-EppPackage {
             param($Selection, $Directory)
             if ($script:PackageFailure) { throw $script:PackageFailure }
-            return @{ Sha256 = 'a' * 64; SourceSha256 = 'a' * 64; RequiresRemoteBuild = $false }
+            return @{ Sha256 = 'a' * 64; SourceSha256 = 'a' * 64 }
         }
         function script:Invoke-EppAz {
             [CmdletBinding(PositionalBinding = $false)]

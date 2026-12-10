@@ -41,8 +41,7 @@ Review the downloaded script, then run it:
 .\Setup-Epp.ps1
 ```
 
-JavaScript is the default. To choose another runtime, use
-`.\Setup-Epp.ps1 -Language csharp` or `.\Setup-Epp.ps1 -Language python`.
+The endpoint runs on JavaScript (Node.js 24).
 On a shared workstation, add `-ForceAuthentication` for a fresh sign-in.
 
 ![Illustrative PowerShell session downloading, reviewing, and starting Setup-Epp.ps1](images/onboarding/cloud-shell-run-setup.png)

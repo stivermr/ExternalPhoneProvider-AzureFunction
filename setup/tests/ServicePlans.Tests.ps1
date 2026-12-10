@@ -212,24 +212,15 @@ try {
             if ($script:StartupError) { throw $script:StartupError }
         }
         function script:Invoke-EppDataOperation { param([scriptblock] $Operation); & $Operation }
-        function script:Build-EppPythonPackage {
-            param($Inputs, $Names, $SiteId, $SourcePath, $Directory)
-            throw 'Unexpected package rebuild during Python ZIP publication.'
-        }
-        function script:Set-EppPackageSettings {
-            param($SiteId, $SubscriptionId, $PackageUrl, $Directory)
-            $script:Calls.Add("package-settings:$PackageUrl")
-        }
         $publish = @{
             Inputs = $inputs; Names = $names; Context = $context; SiteId = '/subscriptions/unit/resourceGroups/unit/providers/Microsoft.Web/sites/unit'
             Outputs = @{ identifierUri = @{ value = 'api://unit' }; packageContainerUrl = @{ value = "https://$($names.storageAccount).blob.core.windows.net/packages/" } }
-            Package = @{ Path = (Join-Path $Directory 'ready.zip'); RequiresRemoteBuild = $false }
+            Package = @{ Path = (Join-Path $Directory 'ready.zip') }
             Directory = $Directory
         }
         foreach ($id in @('FC1', 'EP1')) {
-            foreach ($language in @('javascript', 'dotnet', 'python')) {
+            foreach ($language in @('javascript')) {
                 $inputs.ServicePlan = $id; $inputs.Language = $language
-                $publish.Package.RequiresRemoteBuild = $false
                 $script:Calls.Clear(); $script:Activities.Clear()
                 $hash = Publish-EppFunction @publish
                 $trace = $script:Calls -join "`n"
@@ -240,19 +231,19 @@ try {
                     Assert ($script:Calls[1] -ceq 'ingress:Enabled') 'Flex must open its authenticated deployment endpoint before One Deploy.'
                     Assert ($trace.Contains('functionapp deployment source config-zip') -and $trace.Contains('--build-remote false') -and
                         $trace.Contains("--src $($publish.Package.Path)")) 'Flex must upload the selected deployment ZIP with the configured publication flags.'
-                    Assert ($trace -notmatch 'storage blob upload|package-settings|python-build|functionapp restart|triggers') 'Flex must not use Premium publishing or run-from-package.'
+                    Assert ($trace -notmatch 'storage blob upload|functionapp restart|triggers') 'Flex must not use Premium publishing or run-from-package.'
                     Assert ($hash -ceq $inputs.PackageSha256) 'Flex must retain the verified package hash for every language.'
                 }
                 else {
                     Assert ($trace -match 'storage blob upload' -and $trace -match 'functionapp restart' -and $trace -match 'triggers') 'EP1 must retain managed-identity package publication and trigger synchronization.'
                     Assert ($trace -notmatch 'deployment source config-zip') 'EP1 must not use the Flex publishing branch.'
                     Assert ($hash -ceq $inputs.PackageSha256 -and $trace.Contains("$($inputs.PackageSha256).zip") -and
-                        $trace.Contains("--file $($publish.Package.Path)") -and $trace -notmatch 'python-build') 'EP1 must upload and mount the verified deployment ZIP for every language.'
+                        $trace.Contains("--file $($publish.Package.Path)")) 'EP1 must upload and mount the verified deployment ZIP for every language.'
                 }
             }
         }
         foreach ($id in @('FC1', 'EP1')) {
-            $inputs.ServicePlan = $id; $publish.Package.RequiresRemoteBuild = $false
+            $inputs.ServicePlan = $id
             $script:Calls.Clear(); $script:AuthError = 'authentication-rejected'
             Assert-Throws { Publish-EppFunction @publish } 'authentication-rejected'
             Assert ($script:Calls.Count -eq 1) 'Failed authentication must not open ingress or publish.'
@@ -294,9 +285,11 @@ try {
             $inner = ($template.resources | Where-Object type -eq 'Microsoft.Resources/deployments').properties.template
             Assert (($inner.parameters.servicePlan.allowedValues -join ',') -ceq 'FC1,EP1') 'Bicep must restrict service plans to the two offered SKUs.'
             Assert ($inner.variables.isFlexConsumption -ceq "[equals(parameters('servicePlan'), 'FC1')]") 'The Flex condition must use the selected SKU.'
-            $dotnetRuntime = $inner.variables.runtimes.dotnet
-            Assert ($dotnetRuntime.worker -ceq 'dotnet-isolated' -and $dotnetRuntime.stack -ceq 'DOTNET-ISOLATED|10.0' -and
-                $dotnetRuntime.version -ceq '10.0') 'Both hosting plans must target .NET 10 isolated.'
+            $nodeRuntime = $inner.variables.runtime
+            Assert ($nodeRuntime.worker -ceq 'node' -and $nodeRuntime.stack -ceq 'NODE|24' -and
+                $nodeRuntime.version -ceq '24') 'Both hosting plans must target Node.js 24.'
+            Assert (($template.parameters.language.allowedValues -join ',') -ceq 'javascript') 'Bicep must accept only the JavaScript runtime.'
+            Assert (-not $template.parameters.Contains('remoteBuild')) 'Bicep must not offer remote builds.'
             $plan = $inner.resources | Where-Object type -eq 'Microsoft.Web/serverfarms'
             Assert ($plan.sku -ceq "[if(variables('isFlexConsumption'), createObject('name', 'FC1', 'tier', 'FlexConsumption'), createObject('name', 'EP1', 'tier', 'ElasticPremium', 'capacity', 1))]") 'Bicep must deploy the selected SKU, tier, and Premium capacity.'
             $settings = ($inner.resources | Where-Object { $_.type -eq 'Microsoft.Web/sites/config' -and $_.name -like '*appsettings*' }).properties

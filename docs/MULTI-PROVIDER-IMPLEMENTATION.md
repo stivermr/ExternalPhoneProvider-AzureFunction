@@ -72,8 +72,7 @@ Map the configuration separately for each account:
 | Authorized application | `EPP_OUTBOUND_CLIENT_ID` |
 | Outbound identity | `EPP_OUTBOUND_MI_CLIENT_ID` |
 
-Pass these account-specific settings to `readConfig(settings)` in JavaScript,
-`AppConfig.Read(IEnv)` in C#, or `read_config(env)` in Python. Use a distinct credential context
+Pass these account-specific settings to `readConfig(settings)`. Use a distinct credential context
 for each account even when both use the same provider adapter.
 
 ## 3. Isolate credentials by account
@@ -81,11 +80,8 @@ for each account even when both use the same provider adapter.
 Give each account its own long-lived credential context. Reuse SDK clients within that context
 and let Azure Identity manage token caching and renewal.
 
-| Runtime | Integration points |
-| --- | --- |
-| JavaScript | Use a separate `CredentialTokenService` from [credentials.js](../javascript/src/functions/credentials.js) for each account; connect the contexts to [SendOtp.js](../javascript/src/functions/SendOtp.js). |
-| C# | Give each account its own provider and OAuth credential context; register them in [Program.cs](../dotnet/Program.cs) and select the context in [SendOtp.cs](../dotnet/Functions/SendOtp.cs). |
-| Python | Use a separate credential service from [credentials.py](../python/src/credentials.py) for each account and select the context in [function_app.py](../python/function_app.py). |
+Use a separate `CredentialTokenService` from [credentials.js](../javascript/src/functions/credentials.js)
+for each account, and connect the contexts to [SendOtp.js](../javascript/src/functions/SendOtp.js).
 
 Attach the required managed identities to the Function App and authorize each identity for its
 intended application and provider. Keep tokens tied to their account, tenant, and scope.

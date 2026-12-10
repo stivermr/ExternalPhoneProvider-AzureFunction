@@ -22,8 +22,8 @@
 .PARAMETER SourceRepository
     Public GitHub owner/repository containing the setup files. Use with SourceRef to test a fork.
 .PARAMETER PackageReleaseTag
-    Optional exact stable epp-packages-<run>-<attempt>-<language> tag (javascript, dotnet, or python).
-    By default, setup uses the latest stable CI release for the selected language; C# uses dotnet.
+    Optional exact stable epp-packages-<run>-<attempt>-javascript tag.
+    By default, setup uses the latest stable CI release.
 .PARAMETER ProviderEnvironment
     Provider-specific non-secret settings declared in deployment.environmentVariables.
     Credentials are never collected here; upload real Key Vault secret versions after deployment.
@@ -34,8 +34,7 @@
     FC1 for Flex Consumption with a free usage grant, or EP1 for Premium with a warm instance.
     Prompts with FC1 as the interactive default when omitted; required for unattended setup.
 .PARAMETER Language
-    JavaScript by default, without a prompt. Use csharp or python to select another language.
-    The value dotnet is also accepted for C#.
+    JavaScript (Node.js). The only supported value; retained for compatibility.
 .PARAMETER EndpointRegion
     Optional eu/global provider route assertion. Setup detects the tenant replication scope
     and rejects a conflicting value. Omit to use the detected route.

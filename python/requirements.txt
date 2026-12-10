@@ -1,7 +1,0 @@
-# Bounded ranges (not exact pins). CI resolves public PyPI binary wheels for Python 3.11
-# and manylinux2014 x64; guided setup deploys those bundled dependencies.
-azure-functions>=1.21,<1.26
-azure-identity>=1.16,<2
-azure-keyvault-secrets>=4.8,<5
-requests>=2.31,<3
-jwcrypto>=1.5,<2

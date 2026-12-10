@@ -33,14 +33,11 @@ try {
             return $path
         }
         function script:Invoke-EppAz { throw 'Unexpected Azure call (no network allowed).' }
-        function script:Invoke-EppDotNet { throw 'Unexpected compiler invocation while consuming a deployment ZIP.' }
         function script:Invoke-RestMethod { throw 'Direct packages must not request GitHub releases.' }
         $script:Warnings = [Collections.Generic.List[string]]::new()
         function script:Write-Warning { param($Message); $script:Warnings.Add($Message) }
         $required = @{
             javascript = @('host.json', 'package.json', 'src/functions/SendOtp.js', 'node_modules/@azure/functions/package.json')
-            dotnet = @('host.json', 'worker.config.json', 'functions.metadata', 'dotnet.dll', 'dotnet.runtimeconfig.json', '.azurefunctions/Microsoft.Azure.WebJobs.Extensions.Http.dll')
-            python = @('host.json', 'function_app.py', 'requirements.txt', 'src/jwe.py', 'src/provider.py', '.python_packages/lib/site-packages/azure/functions/__init__.py')
         }
         $script:Downloads = [Collections.Generic.List[string]]::new()
         $script:ChecksumText = ''
@@ -60,12 +57,12 @@ try {
                 if ($script:CorruptDownload) { Add-Content -LiteralPath $OutFile -Value 'corrupted' }
             }
         }
-        foreach ($language in @('javascript', 'dotnet', 'python')) {
+        foreach ($language in @('javascript')) {
             $script:PackagePath = New-TestArchive $required[$language]
             Assert-EppArchive -Path $script:PackagePath -Language $language -Kind ready
             foreach ($missing in $required[$language]) {
                 $path = New-TestArchive @($required[$language] | Where-Object { $_ -cne $missing })
-                Assert-Throws { Assert-EppArchive -Path $path -Language $language -Kind ready } 'must contain exactly one|no Azure Functions extension assemblies'
+                Assert-Throws { Assert-EppArchive -Path $path -Language $language -Kind ready } 'must contain exactly one'
             }
             foreach ($unsafe in @('../outside.txt', '/absolute.txt', 'C:/absolute.txt', 'src\backslash.txt', 'src/../outside.txt')) {
                 $path = New-TestArchive ($required[$language] + $unsafe)
@@ -89,7 +86,7 @@ try {
             $script:ChecksumText = "$hash  $file"
             $script:Downloads.Clear()
             $package = Get-EppPackage -Selection $selection -Directory $Directory
-            Assert ($package.RequiresRemoteBuild -eq $false -and $package.SourceSha256 -ceq $hash -and
+            Assert ($package.SourceSha256 -ceq $hash -and
                 $package.Sha256 -ceq $hash -and $package.Path -ceq (Join-Path $Directory $file)) 'Preserve the verified deployment ZIP and its SHA-256.'
             Assert ($script:Downloads.Count -eq 2 -and $script:Downloads[0] -ceq $selection.ChecksumsUrl -and
                 $script:Downloads[1] -ceq $selection.Url) 'Verify the language release checksum before consuming its asset.'
@@ -103,7 +100,7 @@ try {
             $script:ChecksumText = "$('0' * 64)  $file"
             Assert-Throws { Get-EppPackage -Selection $selection -Directory $Directory } 'does not match its published SHA-256'
             $script:ChecksumText = "$hash  $file"
-            $selection.BuildStrategy = if ($language -eq 'dotnet') { 'dotnet-publish' } else { 'remote-build' }
+            $selection.BuildStrategy = 'remote-build'
             Assert-Throws { Get-EppPackage -Selection $selection -Directory $Directory } 'deployment ZIPs'
             $script:ExpectedPackageUrl = 'https://downloads.contoso.com/provider-build.zip'
             foreach ($source in @($script:PackagePath, $script:ExpectedPackageUrl)) {
@@ -112,7 +109,7 @@ try {
                 $script:Downloads.Clear()
                 $script:Warnings.Clear()
                 $package = Get-EppPackage -Selection $selection -Directory $Directory
-                Assert ($package.Sha256 -ceq $hash -and -not $package.RequiresRemoteBuild) 'Copy or download and validate the original deployment bytes.'
+                Assert ($package.Sha256 -ceq $hash) 'Copy or download and validate the original deployment bytes.'
                 Assert (-not $package.SourceSha256 -and $script:Warnings.Count -eq 1) 'Warn and record the hash without claiming checksum verification.'
                 Assert ($script:Downloads.Count -eq [int]($source -eq $script:ExpectedPackageUrl)) 'Local ZIPs need no network; direct URLs download only the ZIP.'
             }
@@ -125,16 +122,12 @@ try {
         foreach ($url in @('http://downloads.contoso.com/package.zip', 'ftp://downloads.contoso.com/package.zip', 'https://user:password@downloads.contoso.com/package.zip', 'https://downloads.contoso.com/package.zip?token=secret')) {
             Assert-Throws { Get-EppLanguage -AssetDirectory $SetupDirectory -PackagePath $url } 'public HTTPS'
         }
-        Assert-Throws { Get-EppLanguage -AssetDirectory $SetupDirectory -PackagePath $script:PackagePath -PackageReleaseTag epp-packages-42-1-python } 'not both'
-        $caBundle = '.python_packages/lib/site-packages/certifi/cacert.pem'
-        $path = New-TestArchive ($required.python + $caBundle) '-----BEGIN CERTIFICATE-----'
-        Assert-EppArchive -Path $path -Language python -Kind ready
-        foreach ($keyType in @('PRIVATE KEY', 'RSA PRIVATE KEY', 'ENCRYPTED PRIVATE KEY')) {
-            $path = New-TestArchive ($required.python + $caBundle) "-----BEGIN $keyType-----"
-            Assert-Throws { Assert-EppArchive -Path $path -Language python -Kind ready } 'CA bundle contains a private key'
+        Assert-Throws { Get-EppLanguage -AssetDirectory $SetupDirectory -PackagePath $script:PackagePath -PackageReleaseTag epp-packages-42-1-javascript } 'not both'
+        $path = New-TestArchive ($required.javascript + 'node_modules/certifi/cacert.pem') '-----BEGIN CERTIFICATE-----'
+        Assert-Throws { Assert-EppArchive -Path $path -Language javascript -Kind ready } 'local settings or key material'
+        foreach ($other in @('python', 'dotnet')) {
+            Assert-Throws { Assert-EppArchive -Path $path -Language $other -Kind ready } 'does not belong to the set|Cannot validate argument'
         }
-        $path = New-TestArchive ($required.python + 'other/cacert.pem') '-----BEGIN CERTIFICATE-----'
-        Assert-Throws { Assert-EppArchive -Path $path -Language python -Kind ready } 'local settings or key material'
         foreach ($text in @('', 'invalid  released-package.zip', "$('a' * 64)  other.zip", "$('a' * 64)  Released-package.zip")) {
             Assert-Throws { Get-EppPublishedChecksum -Text $text -FileName 'released-package.zip' } 'exactly one SHA-256 entry'
         }

@@ -7,18 +7,6 @@
       "displayName": "JavaScript",
       "assetName": "released-package.zip",
       "buildStrategy": "ready"
-    },
-    {
-      "id": "dotnet",
-      "displayName": "C#",
-      "assetName": "released-package.zip",
-      "buildStrategy": "ready"
-    },
-    {
-      "id": "python",
-      "displayName": "Python",
-      "assetName": "released-package.zip",
-      "buildStrategy": "ready"
     }
   ]
 }

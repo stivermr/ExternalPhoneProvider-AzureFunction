@@ -25,7 +25,7 @@ When you finish this guide, you will have:
 
 ## Before you start
 
-- Choose one or more runtimes: JavaScript, C#, or Python. You don't need to implement all three.
+- Plan to implement your adapter in JavaScript (Node.js 24).
 - Gather your API details: authentication method, SMS and voice request formats, endpoint URLs, and the response statuses that mean "accepted", "blocked", and "failed".
 - Prepare a provider test account you're authorized to use, plus offline sample responses for tests.
 - Read the [Send OTP API contract](CONTRACT.md) (what Microsoft Entra ID sends and expects back) and the [logging requirements](LOGGING.md).
@@ -99,7 +99,7 @@ The provider profile is a JSON file that setup reads to deploy and configure you
 | --- | --- |
 | `providerName` | The display name customers see. |
 | `tenantId` | The ID of **your** Microsoft Entra tenant, the one that issues tokens for your API. If tokens come from a different tenant, add `AccessTokenScopeTenant` with that tenant's ID. Setup uses it instead of `tenantId`. |
-| `languages` | Only the runtimes you implemented: `javascript`, `python`, and/or `dotnet`. Setup won't offer the others to customers. |
+| `languages` | Optional. `["javascript"]`, the only supported runtime. |
 | `supportedEndpointRegions` | `["global"]`, `["eu"]`, or both. Add a matching entry under `routes` for each one. Setup detects each customer's route from their tenant. If you don't support that route, setup **rejects** the customer rather than redirecting them to another route. |
 | `smsEndpoint`, `voiceEndpoint` | Complete HTTPS URLs for each channel. They can't contain credentials or fragments. Redirects aren't followed. |
 | `appId`, `scope` | Your API's application ID and scope from step 2. The scope must match your API's exposed audience and end in `/.default`. |
@@ -111,8 +111,6 @@ The provider profile is a JSON file that setup reads to deploy and configure you
 | Runtime | Add your implementation | Register it |
 | --- | --- | --- |
 | JavaScript | `javascript/src/functions/providers/sample.js`: `name`, `authenticationMode`, `credentialSpec`, `createRequest`, `interpretResponse` | Import or export it and add `sample` to `selectProvider` in `providers/index.js`. |
-| Python | `python/src/providers/sample.py`: subclass `PhoneProviderBase` and implement `name`, `authentication_mode`, `credential_spec`, `build_request`, `map_response` | Add an instance to `_providers` in `python/function_app.py`. |
-| C# | `dotnet/Src/Providers/SampleProvider.cs`: subclass `PhoneProviderBase` and implement `Name`, `AuthenticationMode`, `FetchCredentialsAsync`, `SendOtpAsync` (use `SendJsonAsync` for the shared JSON transport) | Register it as a singleton `PhoneProviderBase` in `dotnet/Program.cs`. |
 
 Start from a built-in adapter (Infobip, Soprano, or Telesign) that is closest to your API.
 
@@ -143,7 +141,7 @@ Start from a built-in adapter (Infobip, Soprano, or Telesign) that is closest to
 
 ## 5. Test
 
-Add tests to the existing test folder for each runtime you implemented (`javascript/test`, `python/tests`, `dotnet/tests`). Cover:
+Add tests to `javascript/test`. Cover:
 
 - Provider selection, required settings, and SMS and voice mapping.
 - Exact OTP delivery, including leading zeros.
